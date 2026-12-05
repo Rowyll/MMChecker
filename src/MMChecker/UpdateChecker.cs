@@ -2,12 +2,19 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace MMChecker;
 
 /// <summary>Информация о новой версии, найденной в релизах GitHub.</summary>
-public record UpdateInfo(string Tag, string ExeUrl);
+public record UpdateInfo(string Tag, string ExeUrl, string ChecksumUrl);
+
+/// <summary>Исключение: скачанный файл не совпал с контрольной суммой из релиза.</summary>
+public class ChecksumMismatchException : InvalidOperationException
+{
+    public ChecksumMismatchException(string message) : base(message) { }
+}
 
 /// <summary>
 /// Проверка обновлений через релизы GitHub-репозитория проекта.
@@ -42,21 +49,28 @@ public static class UpdateChecker
         if (tag.Length == 0) return null;
 
         // Ищем ассет с exe — берём первый standalone-файл, подходящий по имени.
+        // Если в релизе есть файл контрольных сумм (имя содержит "sha256"),
+        // запоминаем его URL и проверяем скачанный exe перед установкой.
         string? exeUrl = null;
+        string? checksumUrl = null;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assets.EnumerateArray())
             {
                 var name = asset.TryGetProperty("name", out var nameEl) ? nameEl.GetString() ?? "" : "";
-                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                string? url = asset.TryGetProperty("browser_download_url", out var urlEl) ? urlEl.GetString() : null;
+                if (exeUrl == null && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
-                    exeUrl = asset.TryGetProperty("browser_download_url", out var urlEl) ? urlEl.GetString() : null;
-                    break;
+                    exeUrl = url;
+                }
+                else if (checksumUrl == null && name.Contains("sha256", StringComparison.OrdinalIgnoreCase))
+                {
+                    checksumUrl = url;
                 }
             }
         }
 
-        return new UpdateInfo(tag, exeUrl ?? "");
+        return new UpdateInfo(tag, exeUrl ?? "", checksumUrl ?? "");
     }
 
     /// <summary>Сравнение тега релиза («v1.2.0») с текущей версией приложения.</summary>
@@ -90,6 +104,24 @@ public static class UpdateChecker
 
         if (new FileInfo(newPath).Length == 0)
             throw new InvalidOperationException("Скачанный файл пуст");
+
+        // Если релиз публикует контрольные суммы — проверяем их до замены exe.
+        if (!string.IsNullOrEmpty(info.ChecksumUrl))
+        {
+            string expectedText = await Http.GetStringAsync(info.ChecksumUrl);
+            var match = System.Text.RegularExpressions.Regex.Match(expectedText, "[a-fA-F0-9]{64}");
+            if (!match.Success)
+                throw new ChecksumMismatchException("Не удалось найти контрольную сумму в файле релиза.");
+
+            string expected = match.Value.ToLowerInvariant();
+            string actual;
+            using (var fs = File.OpenRead(newPath))
+            {
+                actual = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+            }
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                throw new ChecksumMismatchException($"Контрольная сумма не совпадает (ожидалось {expected}). Обновление отменено.");
+        }
 
         // Заменяем текущий exe и перезапускаемся.
         string oldPath = exePath + ".old";
