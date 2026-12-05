@@ -7,3 +7,4 @@ publish-standalone/
 server/node_modules/
 server/.wrangler/
 server/.devtools/
+server/secrets.env

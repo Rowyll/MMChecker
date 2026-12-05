@@ -357,8 +357,12 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="CheckUpdateButton" Grid.Column="0" Style="{StaticResource FlatButton}"
-                                Content="Проверить обновления" Click="OnCheckUpdatesClicked" Padding="12,6"/>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                            <Button x:Name="CheckUpdateButton" Style="{StaticResource FlatButton}"
+                                    Content="Проверить обновления" Click="OnCheckUpdatesClicked" Padding="12,6"/>
+                            <Button Style="{StaticResource FlatButton}" Content="GitHub" Margin="8,0,0,0"
+                                    Click="OnGitHubClicked" Padding="12,6"/>
+                        </StackPanel>
                         <TextBlock x:Name="UpdateStatusText" Grid.Column="1" Text="" FontSize="11.5" Margin="12,0,0,0"
                                    VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"/>

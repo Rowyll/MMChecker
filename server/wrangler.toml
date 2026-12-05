@@ -7,7 +7,6 @@ compatibility_date = "2026-12-05"
 binding = "LINKS"
 id = "1816ffe80d0240c7af7cdc54276ebbe1"
 
-[vars]
-BOT_TOKEN = "8622646635:AAFgSBYe7dDWnZJNpIZbtE3tWBzIO8EADDo"
-WEBHOOK_SECRET = "6317622c0a6da7ec4dc601b686efd3836aaa6596a320cba8"
-APP_SECRET = "c11553048cc4464e3cc881d9a6ab42bec27580ede953d3fd"
+# Секреты (BOT_TOKEN, WEBHOOK_SECRET, APP_SECRET) здесь НЕ хранятся.
+# deploy.sh кладёт их в server/secrets.env (не отслеживается git) и выставляет
+# как зашифрованные секреты Worker'а через `wrangler secret put`.

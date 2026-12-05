@@ -168,6 +168,22 @@ public partial class MainWindow : Window
         CheckUpdateButton.IsEnabled = true;
     }
 
+    /// <summary>Открывает главную страницу репозитория в браузере.</summary>
+    private void OnGitHubClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/Rowyll/MMChecker")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // не критично
+        }
+    }
+
     // ---------- навигация между страницами ----------
 
     private void OnChromeMouseDown(object sender, MouseButtonEventArgs e)
