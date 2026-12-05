@@ -1,0 +1,506 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using WpfColor = System.Windows.Media.Color;
+using WpfColorConverter = System.Windows.Media.ColorConverter;
+using WpfGrid = System.Windows.Controls.Grid;
+using WpfEllipse = System.Windows.Shapes.Ellipse;
+
+namespace MMChecker;
+
+/// <summary>
+/// Единое окно приложения: главная страница и страница настроек переключаются
+/// без отдельного диалога. Окно без рамки Windows — весь дизайн рисуем сами.
+/// </summary>
+public partial class MainWindow : Window
+{
+    // Палитра (совпадает с ресурсами XAML).
+    private static readonly WpfColor Accent = (WpfColor)WpfColorConverter.ConvertFromString("#5B7CFA");
+    private static readonly WpfColor Success = (WpfColor)WpfColorConverter.ConvertFromString("#3FB27F");
+    private static readonly WpfColor Warning = (WpfColor)WpfColorConverter.ConvertFromString("#E3B341");
+    private static readonly WpfColor Error = (WpfColor)WpfColorConverter.ConvertFromString("#E06C6C");
+    private static readonly WpfColor Idle = (WpfColor)WpfColorConverter.ConvertFromString("#6B7075");
+
+    private const string GameRunningSubtitle = "Отслеживание активно — ждём сигнал о матче.";
+    private const string WaitingSubtitle = "Приложение активно. Уведомление придёт при поиске матча.";
+
+    private readonly AppSettings _settings;
+    private readonly GameMonitor _monitor;
+    private readonly NotifyIcon _trayIcon;
+    private readonly Notifier _notifier;
+    private readonly Icon _appIcon;
+    private readonly System.Windows.Forms.Timer _revertTimer;
+    private readonly List<GameEntry> _games;
+
+    private string _currentGame = "";
+    private bool _allowExit;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        _settings = SettingsStore.Load();
+        _games = GameCatalog.Load();
+
+        _appIcon = TrayIconFactory.Create();
+
+        // Значок в системном трее.
+        var menu = new ContextMenuStrip { BackColor = System.Drawing.Color.FromArgb(29, 33, 41), ForeColor = System.Drawing.Color.FromArgb(236, 238, 240) };
+        menu.Items.Add("Открыть MMChecker", null, (_, _) => ShowFromTray());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Выход", null, (_, _) => ExitApp());
+
+        _trayIcon = new NotifyIcon
+        {
+            Icon = _appIcon,
+            Visible = true,
+            Text = "MMChecker — ожидание игры",
+            ContextMenuStrip = menu
+        };
+        _trayIcon.DoubleClick += (_, _) => ShowFromTray();
+
+        _notifier = new Notifier(_trayIcon, () => _settings.SoundEnabled);
+
+        _monitor = new GameMonitor(_games);
+        _monitor.GameStarted += OnGameStarted;
+        _monitor.GameStopped += OnGameStopped;
+        _monitor.MatchFound += OnMatchFound;
+
+        // Через 90 секунд статус «Матч найден» возвращается к «Игра запущена».
+        _revertTimer = new System.Windows.Forms.Timer { Interval = 90_000 };
+        _revertTimer.Tick += (_, _) =>
+        {
+            _revertTimer.Stop();
+            if (_monitor.GameIsRunning)
+            {
+                UpdateStatusButton();
+                SetStatus(Accent, $"{_currentGame} запущена", GameRunningSubtitle);
+            }
+        };
+
+        // Начальное состояние элементов настроек (события Checked/Unchecked сработают и сохранят те же значения).
+        AutostartCheck.IsChecked = _settings.AutostartEnabled;
+        SoundCheck.IsChecked = _settings.SoundEnabled;
+        TrayRadio.IsChecked = _settings.MinimizeToTray;
+        ExitRadio.IsChecked = !_settings.MinimizeToTray;
+
+        if (_settings.TrackingEnabled) _monitor.Start();
+        UpdateStatusForCurrentState();
+
+        // Тихая проверка обновлений при запуске — не блокирует интерфейс.
+        _ = CheckForUpdatesAsync(silent: true);
+    }
+
+    // ---------- обновления ----------
+
+    /// <summary>
+    /// Проверяет наличие новой версии на GitHub. silent=true — при запуске (окно только если есть обновление),
+    /// silent=false — ручная проверка из настроек с текстовым отчётом.
+    /// </summary>
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        if (!silent)
+        {
+            UpdateStatusText.Text = "Проверяю обновления…";
+            UpdateStatusText.Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#8B9096"));
+        }
+
+        UpdateInfo? info;
+        try
+        {
+            info = await UpdateChecker.GetLatestAsync();
+        }
+        catch
+        {
+            if (!silent) SetUpdateStatus("Не удалось связаться с GitHub. Проверьте подключение к интернету.", Error);
+            return;
+        }
+
+        if (info == null || !UpdateChecker.IsNewer(info.Tag))
+        {
+            if (!silent) SetUpdateStatus($"Установлена актуальная версия {UpdateChecker.CurrentVersion}.", Success);
+            return;
+        }
+
+        // Пользователь уже скрывал именно эту версию — молчим.
+        if (string.Equals(_settings.SkippedUpdateTag, info.Tag, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var prompt = new UpdatePromptWindow(info.Tag, UpdateChecker.CurrentVersion) { Owner = this };
+        prompt.ShowDialog();
+
+        switch (prompt.Result)
+        {
+            case UpdatePromptWindow.Choice.Install:
+                await InstallUpdateAsync(info);
+                break;
+            case UpdatePromptWindow.Choice.NeverForThisVersion:
+                _settings.SkippedUpdateTag = info.Tag;
+                SettingsStore.Save(_settings);
+                if (!silent) SetUpdateStatus("Предложения обновлений этой версии скрыты.", (WpfColor)WpfColorConverter.ConvertFromString("#8B9096"));
+                break;
+        }
+    }
+
+    private async Task InstallUpdateAsync(UpdateInfo info)
+    {
+        _notifier.Show("MMChecker", "Скачиваю обновление…", 4000);
+        try
+        {
+            await UpdateChecker.DownloadAndApplyAsync(info);
+        }
+        catch (Exception ex)
+        {
+            _notifier.Show("MMChecker", $"Не удалось установить обновление: {ex.Message}", 8000);
+        }
+    }
+
+    private void SetUpdateStatus(string text, WpfColor color)
+    {
+        UpdateStatusText.Text = text;
+        UpdateStatusText.Foreground = new SolidColorBrush(color);
+    }
+
+    private async void OnCheckUpdatesClicked(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = false;
+        await CheckForUpdatesAsync(silent: false);
+        CheckUpdateButton.IsEnabled = true;
+    }
+
+    // ---------- навигация между страницами ----------
+
+    private void OnChromeMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
+            DragMove();
+    }
+
+    private void OnSettingsClicked(object sender, RoutedEventArgs e)
+    {
+        RefreshConnectionStatus();
+        ShowSettingsPage(true);
+    }
+
+    private void OnBackClicked(object sender, RoutedEventArgs e)
+    {
+        ShowSettingsPage(false);
+        UpdateStatusForCurrentState();
+    }
+
+    /// <summary>Переключение главной страницы и настроек: слева показывается название или кнопка «Назад».</summary>
+    private void ShowSettingsPage(bool settings)
+    {
+        MainPage.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        SettingsPage.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        AppNameText.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        BackButton.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Открывает бота в Telegram: сначала через протокол tg://, при неудаче — веб-версия.</summary>
+    private void OnBotLinkClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("tg://resolve?domain=mmchecking_bot")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://t.me/mmchecking_bot")
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch
+            {
+                // не критично — пользователь может открыть бота вручную
+            }
+        }
+    }
+
+    // ---------- кнопка статуса ----------
+
+    private void OnStatusButtonClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!IsTelegramReady())
+        {
+            OnSettingsClicked(sender, new RoutedEventArgs());
+            return;
+        }
+
+        _settings.TrackingEnabled = !_settings.TrackingEnabled;
+        SettingsStore.Save(_settings);
+
+        if (_settings.TrackingEnabled) _monitor.Start();
+        else _monitor.Stop();
+
+        UpdateStatusForCurrentState();
+    }
+
+    private bool IsTelegramReady() => !string.IsNullOrWhiteSpace(_settings.LinkedCode);
+
+    /// <summary>Состояние круглой кнопки статуса: жёлтый «!» / зелёный пуск / красный стоп, со свечением.</summary>
+    private void UpdateStatusButton()
+    {
+        WpfColor color;
+        string tooltip;
+        int glyph; // 0 — восклицательный знак, 1 — пуск, 2 — стоп
+
+        if (!IsTelegramReady())
+        {
+            color = Warning;
+            glyph = 0;
+            tooltip = "Бот не настроен";
+        }
+        else if (_settings.TrackingEnabled)
+        {
+            color = Error;
+            glyph = 2;
+            tooltip = "Отслеживание активно — нажмите, чтобы остановить";
+        }
+        else
+        {
+            color = Success;
+            glyph = 1;
+            tooltip = "Нажмите, чтобы включить отслеживание";
+        }
+
+        var brush = new SolidColorBrush(color);
+        GlyphWarning.Visibility = glyph == 0 ? Visibility.Visible : Visibility.Collapsed;
+        GlyphPlay.Visibility = glyph == 1 ? Visibility.Visible : Visibility.Collapsed;
+        GlyphStop.Visibility = glyph == 2 ? Visibility.Visible : Visibility.Collapsed;
+        GlyphWarning.Foreground = brush;
+        GlyphPlay.Fill = brush;
+        GlyphStop.Fill = brush;
+
+        // Кольцо и свечение — того же цвета, что и глиф.
+        var ring = (WpfEllipse)((WpfGrid)StatusButtonHost).Children[0];
+        ring.Stroke = brush;
+        StatusGlow.Color = color;
+        StatusGlow.Opacity = 0.55;
+
+        StatusButtonHost.ToolTip = tooltip;
+    }
+
+    private void UpdateStatusForCurrentState()
+    {
+        UpdateStatusButton();
+
+        if (!_settings.TrackingEnabled)
+        {
+            SetStatus(Idle, "Отслеживание выключено", "Нажмите кнопку запуска, чтобы включить отслеживание.");
+        }
+        else if (_monitor.GameIsRunning)
+        {
+            SetStatus(Accent, $"{_currentGame} запущена", GameRunningSubtitle);
+        }
+        else
+        {
+            SetStatus(Idle, "Ожидание запуска игры", WaitingSubtitle);
+        }
+
+        FooterText.Text = IsTelegramReady()
+            ? $"Telegram: подключено — номер №{_settings.LinkedCode}. Уведомления о матчах будут приходить в Telegram."
+            : "Telegram: не подключено. Откройте бота, отправьте ему любое сообщение и введите полученный номер подключения в настройках.";
+    }
+
+    private void SetStatus(WpfColor titleColor, string title, string subtitle)
+    {
+        StatusTitle.Text = title;
+        StatusTitle.Foreground = titleColor == Idle
+            ? new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#ECEEF0"))
+            : new SolidColorBrush(titleColor);
+        StatusSubtitle.Text = subtitle;
+
+        string text = $"MMChecker — {title}";
+        if (text.Length > 127) text = text[..127];
+        _trayIcon.Text = text;
+    }
+
+    // ---------- события монитора игр ----------
+
+    private void OnGameStarted(string game)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _currentGame = game;
+            GameRowText.Text = $"Отслеживаются игры: {game}";
+            GameRowState.Text = "запущена";
+            GameRowState.Foreground = new SolidColorBrush(Accent);
+            GameRow.Visibility = Visibility.Visible;
+
+            UpdateStatusButton();
+            SetStatus(Accent, $"{game} запущена", GameRunningSubtitle);
+        });
+    }
+
+    private void OnGameStopped()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _revertTimer.Stop();
+            GameRow.Visibility = Visibility.Collapsed;
+            UpdateStatusButton();
+            SetStatus(Idle, "Ожидание запуска игры", WaitingSubtitle);
+        });
+    }
+
+    private void OnMatchFound(string game)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            SetStatus(Success, "Матч найден", $"Время: {DateTime.Now:HH:mm:ss}");
+            _revertTimer.Start();
+            _notifier.Show(game, "Матч найден! Возвращайтесь в игру.");
+        });
+
+        // Отправка в Telegram не блокирует интерфейс.
+        string time = DateTime.Now.ToString("HH:mm:ss");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var (ok, message) = await TelegramServerClient.NotifyAsync(_settings,
+                    $"{game} — матч найден! ({time})\nВозвращайтесь в игру.");
+                if (!ok)
+                {
+                    _ = Dispatcher.BeginInvoke(new Action(() => _notifier.Show("Telegram", $"Ошибка отправки: {message}", 6000)));
+                }
+            }
+            catch
+            {
+                // Сеть может быть недоступна — уведомление в трей уже показано.
+            }
+        });
+    }
+
+    // ---------- настройки: Telegram ----------
+
+    private void RefreshConnectionStatus()
+    {
+        bool connected = IsTelegramReady();
+        ConnDot.Fill = new SolidColorBrush(connected ? Success : Idle);
+        ConnLabel.Text = connected ? "Подключено" : "Не подключено";
+        DisconnectButton.IsEnabled = connected;
+    }
+
+    private async void OnConnectClicked(object sender, RoutedEventArgs e)
+    {
+        string code = CodeBox.Text.Trim();
+        if (code.Length != 6 || !code.All(char.IsDigit))
+        {
+            SetResult("Номер подключения — это шесть цифр.", Error);
+            return;
+        }
+
+        var (ok, message) = await TelegramServerClient.CheckCodeAsync(_settings, code);
+        if (!ok)
+        {
+            SetResult(message, Error);
+            return;
+        }
+
+        _settings.LinkedCode = code;
+        SettingsStore.Save(_settings);
+        RefreshConnectionStatus();
+        UpdateStatusForCurrentState();
+
+        SetResult("Номер подтверждён сервером. Отправляю подтверждение…", Idle);
+        var (sentOk, sentMessage) = await TelegramServerClient.NotifyAsync(_settings,
+            "MMChecker: подключение установлено.\nУведомления о найденных матчах будут приходить в этот чат.");
+
+        if (sentOk) SetResult("Подключено. Тестовое сообщение отправлено.", Success);
+        else SetResult($"Номер принят, но сообщение не доставлено: {sentMessage}", Error);
+    }
+
+    private void OnDisconnectClicked(object sender, RoutedEventArgs e)
+    {
+        _settings.LinkedCode = "";
+        SettingsStore.Save(_settings);
+        RefreshConnectionStatus();
+        UpdateStatusForCurrentState();
+        SetResult("Telegram отключён в приложении. Чтобы отвязать номер и на сервере, отправьте боту команду /unlink.", Idle);
+    }
+
+    private async void OnTestClicked(object sender, RoutedEventArgs e)
+    {
+        _notifier.Show("MMChecker", "Отправляю тестовое сообщение в Telegram…");
+        var (ok, message) = await TelegramServerClient.NotifyAsync(_settings,
+            "MMChecker: тестовое сообщение. Так будут приходить уведомления о найденных матчах.");
+
+        if (ok) _notifier.Show("Telegram", "Тестовое сообщение доставлено.", 4000);
+        else _notifier.Show("Telegram", message, 6000);
+    }
+
+    private void SetResult(string text, WpfColor color)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            ResultLabel.Text = text;
+            ResultLabel.Foreground = new SolidColorBrush(color);
+        });
+    }
+
+    // ---------- настройки: поведение ----------
+
+    private void OnAutostartChanged(object sender, RoutedEventArgs e)
+    {
+        _settings.AutostartEnabled = AutostartCheck.IsChecked == true;
+        AutostartManager.Apply(_settings);
+        SettingsStore.Save(_settings);
+    }
+
+    private void OnCloseBehaviorChanged(object sender, RoutedEventArgs e)
+    {
+        if (TrayRadio.IsChecked != true && ExitRadio.IsChecked != true) return; // срабатывает дважды при переключении
+        _settings.MinimizeToTray = TrayRadio.IsChecked == true;
+        SettingsStore.Save(_settings);
+    }
+
+    private void OnSoundChanged(object sender, RoutedEventArgs e)
+    {
+        _settings.SoundEnabled = SoundCheck.IsChecked == true;
+        SettingsStore.Save(_settings);
+    }
+
+    // ---------- жизненный цикл ----------
+
+    private void OnCloseClicked(object sender, RoutedEventArgs e)
+    {
+        if (_settings.MinimizeToTray) Hide();
+        else ExitApp();
+    }
+
+    private void ShowFromTray()
+    {
+        Show();
+        Activate();
+    }
+
+    private void ExitApp()
+    {
+        _allowExit = true;
+        Close();
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_allowExit && _settings.MinimizeToTray)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
+        _monitor.Dispose();
+        _revertTimer.Dispose();
+        _trayIcon.Visible = false;
+        _trayIcon.Dispose();
+        base.OnClosing(e);
+    }
+}

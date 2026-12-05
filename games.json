@@ -1,0 +1,318 @@
+{
+  "version": 1,
+  "updated": "2026-12-05",
+  "description": "Список популярных соревновательных игр с подбором матчей и названиями их процессов (exe) в Windows. Имя процесса — как в диспетчере задач, без пути; регистр не важен. processes — все процессы, по которым можно детектировать запуск игры (лаунчер + основной клиент). notes — комментарии (античиты, варианты запуска, нюансы).",
+  "games": [
+    {
+      "name": "Counter-Strike 2",
+      "category": "shooter",
+      "processes": ["cs2.exe"]
+    },
+    {
+      "name": "VALORANT",
+      "category": "shooter",
+      "processes": ["VALORANT-Win64-Shipping.exe"],
+      "notes": "Античит Riot Vanguard (vgc.exe / vgk.exe) работает постоянно и не подходит для детекции матча."
+    },
+    {
+      "name": "Deadlock",
+      "category": "shooter",
+      "processes": ["deadlock.exe"],
+      "notes": "project8.exe — лаунчер/загрузчик игры."
+    },
+    {
+      "name": "Apex Legends",
+      "category": "shooter",
+      "processes": ["r5apex.exe", "r5apex_dx12.exe"],
+      "notes": "r5apex_dx12.exe — вариант запуска на DirectX 12."
+    },
+    {
+      "name": "Fortnite",
+      "category": "shooter",
+      "processes": ["FortniteClient-Win64-Shipping.exe"],
+      "notes": "Варианты: FortniteClient-Win64-Shipping_eac_eos.exe (с Easy Anti-Cheat + Epic Online Services)."
+    },
+    {
+      "name": "PUBG: BATTLEGROUNDS",
+      "category": "shooter",
+      "processes": ["TslGame.exe"],
+      "notes": "ExecPubg.exe — лаунчер; TslGame_BE.exe / TslGame_UC.exe — варианты с античитом (BattlEye)."
+    },
+    {
+      "name": "THE FINALS",
+      "category": "shooter",
+      "processes": ["Discovery.exe"]
+    },
+    {
+      "name": "Rainbow Six Siege X",
+      "category": "shooter",
+      "processes": ["Rainbowsix.exe", "rainbowsix_vulkan.exe"],
+      "notes": "rainbowsix_be.exe — вариант с BattlEye; rainbowsixgame.exe — старый процесс."
+    },
+    {
+      "name": "Call of Duty HQ (Warzone / Black Ops 7 / Black Ops 6 / MW3)",
+      "category": "shooter",
+      "processes": ["cod.exe", "cod25-cod.exe", "sp25-cod.exe", "cod24-cod.exe", "cod23-cod.exe", "mp23-cod.exe"],
+      "notes": "cod.exe — общий лаунчер Call of Duty HQ; codNN-cod.exe / spNN-cod.exe / mpNN-cod.exe — процессы конкретных частей (25 = BO7, 24 = BO6, 23 = MW3/Warzone)."
+    },
+    {
+      "name": "Battlefield 6",
+      "category": "shooter",
+      "processes": ["bf6.exe"],
+      "notes": "Бета-процесс: bf6event.exe."
+    },
+    {
+      "name": "Battlefield 2042",
+      "category": "shooter",
+      "processes": ["bf2042.exe"]
+    },
+    {
+      "name": "Delta Force",
+      "category": "shooter",
+      "processes": ["deltaforceclient-win64-shipping.exe"],
+      "notes": "deltaforceclient.exe — вариант без UE-суффикса; df_launcher.exe — лаунчер."
+    },
+    {
+      "name": "Arena Breakout: Infinite",
+      "category": "shooter",
+      "processes": ["uagame.exe"]
+    },
+    {
+      "name": "Escape from Tarkov",
+      "category": "shooter",
+      "processes": ["escapefromtarkov.exe"],
+      "notes": "PvPvE-экстракшн без классического рейтингового матмейкинга; escapefromtarkovarena.exe — арена."
+    },
+    {
+      "name": "Squad",
+      "category": "shooter",
+      "processes": ["squadgame.exe"],
+      "notes": "squad_launcher.exe — лаунчер."
+    },
+    {
+      "name": "Hell Let Loose",
+      "category": "shooter",
+      "processes": ["hll-win64-shipping.exe"],
+      "notes": "hllepicgamesstore-win64-shipping.exe — версия из Epic Games Store."
+    },
+    {
+      "name": "Insurgency: Sandstorm",
+      "category": "shooter",
+      "processes": ["insurgencyclient-win64-shipping.exe"],
+      "notes": "insurgency_be.exe / insurgencyeac.exe — варианты с античитом."
+    },
+    {
+      "name": "Destiny 2",
+      "category": "shooter",
+      "processes": ["destiny2.exe"],
+      "notes": "PvP-матчмейкинг (Crucible, Iron Banner, Trials)."
+    },
+    {
+      "name": "Halo Infinite",
+      "category": "shooter",
+      "processes": ["haloinfinite.exe"]
+    },
+    {
+      "name": "Halo: The Master Chief Collection",
+      "category": "shooter",
+      "processes": ["mcc-win64-shipping.exe"],
+      "notes": "Ранкед-матчмейкинг в классических режимах MCC."
+    },
+    {
+      "name": "Team Fortress 2",
+      "category": "shooter",
+      "processes": ["hl2.exe"],
+      "notes": "ВНИМАНИЕ: hl2.exe — общий процесс для всех Source-игр (CS:S и др.), детекция по нему даёт ложные срабатывания."
+    },
+    {
+      "name": "Dota 2",
+      "category": "moba",
+      "processes": ["dota2.exe"]
+    },
+    {
+      "name": "League of Legends",
+      "category": "moba",
+      "processes": ["LeagueClientUx.exe", "League of Legends.exe"],
+      "notes": "LeagueClientUx.exe — клиент (виден всегда при запущенном клиенте); League of Legends.exe — процесс самой игры в матче. Teamfight Tactics играется через те же процессы."
+    },
+    {
+      "name": "Heroes of the Storm",
+      "category": "moba",
+      "processes": ["heroesofthestorm.exe"]
+    },
+    {
+      "name": "SMITE 2",
+      "category": "moba",
+      "processes": ["hemingway-win64-shipping.exe"],
+      "notes": "Старый SMITE: smite.exe (smiteeac.exe — с античитом)."
+    },
+    {
+      "name": "StarCraft II",
+      "category": "strategy",
+      "processes": ["sc2_x64.exe", "sc2.exe"],
+      "notes": "sc2_x64.exe — 64-битный клиент (основной)."
+    },
+    {
+      "name": "Age of Empires II: Definitive Edition",
+      "category": "strategy",
+      "processes": ["aoe2de_s.exe"],
+      "notes": "Популярный ранкед 1v1/командные матчи."
+    },
+    {
+      "name": "Age of Empires IV",
+      "category": "strategy",
+      "processes": ["reliccardinal.exe"]
+    },
+    {
+      "name": "Overwatch 2",
+      "category": "hero-shooter",
+      "processes": ["overwatch.exe"]
+    },
+    {
+      "name": "Marvel Rivals",
+      "category": "hero-shooter",
+      "processes": ["marvel-win64-shipping.exe"],
+      "notes": "marvelrivals_launcher.exe — лаунчер; marvel-win64-test.exe — тестовая ветка."
+    },
+    {
+      "name": "Paladins",
+      "category": "hero-shooter",
+      "processes": ["paladins.exe"],
+      "notes": "paladinseac.exe — с античитом Easy Anti-Cheat. Игра в режиме поддержки, но сервера активны."
+    },
+    {
+      "name": "Tekken 8",
+      "category": "fighting",
+      "processes": ["polaris-win64-shipping.exe"],
+      "notes": "Tekken 7: tekkengame-win64-shipping.exe."
+    },
+    {
+      "name": "Street Fighter 6",
+      "category": "fighting",
+      "processes": ["streetfighter6.exe"]
+    },
+    {
+      "name": "Guilty Gear Strive",
+      "category": "fighting",
+      "processes": ["ggst-win64-shipping.exe"]
+    },
+    {
+      "name": "Dragon Ball FighterZ",
+      "category": "fighting",
+      "processes": ["dbfighterz.exe"],
+      "notes": "win64/red-win64-shipping.exe — UE-процесс игры."
+    },
+    {
+      "name": "Rocket League",
+      "category": "sports-racing",
+      "processes": ["rocketleague.exe"]
+    },
+    {
+      "name": "Trackmania",
+      "category": "racing",
+      "processes": ["trackmania.exe"],
+      "notes": "TM2020 с рейтинговым матмейкингом."
+    },
+    {
+      "name": "F1 24 / F1 25 (EA SPORTS)",
+      "category": "racing",
+      "processes": ["f1_24.exe", "f1_25.exe"],
+      "notes": "Онлайн-гран-при с матмейкингом."
+    },
+    {
+      "name": "EA SPORTS FC 25 / FC 26",
+      "category": "sports",
+      "processes": ["fc25.exe", "fc26.exe"],
+      "notes": "Ultimate Team / Online Seasons с матмейкингом."
+    },
+    {
+      "name": "eFootball (Konami)",
+      "category": "sports",
+      "processes": ["efootball.exe"]
+    },
+    {
+      "name": "NBA 2K25 / NBA 2K26",
+      "category": "sports",
+      "processes": ["nba2k25.exe", "nba2k26.exe"],
+      "notes": "MyCareer/MyTeam/Park с матмейкингом."
+    },
+    {
+      "name": "War Thunder",
+      "category": "mmotanks-planes-ships",
+      "processes": ["aces.exe"],
+      "notes": "win64/aces.exe — основной клиент; вариант с BattlEye запускается отдельным бинарником."
+    },
+    {
+      "name": "World of Tanks",
+      "category": "mmotanks-planes-ships",
+      "processes": ["worldoftanks.exe"]
+    },
+    {
+      "name": "World of Warships",
+      "category": "mmotanks-planes-ships",
+      "processes": ["worldofwarships.exe"],
+      "notes": "World of Warplanes: worldofwarplanes.exe."
+    },
+    {
+      "name": "Naraka: Bladepoint",
+      "category": "battle-royale",
+      "processes": ["narakabladepoint.exe"]
+    },
+    {
+      "name": "Brawlhalla",
+      "category": "platform-fighter",
+      "processes": ["brawlhalla.exe"],
+      "notes": "Ранкед-матчмейкинг в рейтинговых катках."
+    },
+    {
+      "name": "Fall Guys",
+      "category": "party",
+      "processes": ["fallguys_client_game.exe"],
+      "notes": "fallguys_client.exe — лаунчер-клиент; есть ранкед-шоу."
+    },
+    {
+      "name": "Goose Goose Duck",
+      "category": "party",
+      "processes": ["goose goose duck.exe"],
+      "notes": "ВНИМАНИЕ: в имени процесса есть пробелы — при поиске экранировать/учитывать."
+    },
+    {
+      "name": "Dead by Daylight",
+      "category": "asymmetric-horror",
+      "processes": ["deadbydaylight.exe"],
+      "notes": "Варианты: deadbydaylight-win64-shipping.exe, deadbydaylight-egs-shipping.exe (Epic)."
+    },
+    {
+      "name": "Hearthstone",
+      "category": "card-game",
+      "processes": ["hearthstone.exe"]
+    },
+    {
+      "name": "Magic: The Gathering Arena",
+      "category": "card-game",
+      "processes": ["mtga.exe"]
+    },
+    {
+      "name": "Marvel Snap",
+      "category": "card-game",
+      "processes": ["snap.exe"]
+    },
+    {
+      "name": "Yu-Gi-Oh! Master Duel",
+      "category": "card-game",
+      "processes": ["masterduel.exe"]
+    },
+    {
+      "name": "Legends of Runeterra",
+      "category": "card-game",
+      "processes": ["lor.exe"],
+      "notes": "Путь: Riot Games/lor/live/game/lor.exe."
+    },
+    {
+      "name": "Shadowverse (World Beyond)",
+      "category": "card-game",
+      "processes": ["shadowversewb.exe"],
+      "notes": "Старый клиент: shadowverse.exe."
+    }
+  ]
+}

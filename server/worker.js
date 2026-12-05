@@ -1,0 +1,173 @@
+/**
+ * Local Game Notifier — центральный сервер (Cloudflare Worker).
+ *
+ * Эндпоинты:
+ *   POST /webhook          — вебхук Telegram Bot API (выдаёт коды подключения).
+ *   GET  /status?code=N    — проверка кода приложением (заголовок X-App-Secret).
+ *   POST /notify           — отправка уведомления пользователю по коду (заголовок X-App-Secret).
+ *
+ * Хранение: Cloudflare KV, ключи "code:<номер>" -> chat_id и "chat:<chat_id>" -> номер.
+ */
+
+const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+
+async function tgCall(token, method, payload) {
+  const res = await fetch(BOT_API(token, method), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}
+
+function checkAppSecret(request, env) {
+  return request.headers.get('X-App-Secret') === env.APP_SECRET;
+}
+
+function randomCode() {
+  // Равномерный шестизначный номер от 100000 до 999999.
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(100000 + (buf[0] % 900000));
+}
+
+async function ensureCode(env, chatId) {
+  const existing = await env.LINKS.get(`chat:${chatId}`);
+  if (existing) return { code: existing, isNew: false };
+
+  // Генерием уникальный номер (коллизия крайне маловероятна, но проверим).
+  let code;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    code = randomCode();
+    const taken = await env.LINKS.get(`code:${code}`);
+    if (!taken) break;
+  }
+
+  await env.LINKS.put(`code:${code}`, String(chatId));
+  await env.LINKS.put(`chat:${chatId}`, code);
+  return { code, isNew: true };
+}
+
+async function removeLink(env, chatId) {
+  const code = await env.LINKS.get(`chat:${chatId}`);
+  if (code) {
+    await env.LINKS.delete(`chat:${chatId}`);
+    await env.LINKS.delete(`code:${code}`);
+  }
+  return code;
+}
+
+async function handleWebhook(request, env, ctx) {
+  // Telegram присылает секрет в заголовке X-Telegram-Bot-Api-Secret-Token.
+  if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) {
+    return new Response('Forbidden', { status: 403 });
+  }
+
+  let update;
+  try {
+    update = await request.json();
+  } catch {
+    return new Response('Bad Request', { status: 400 });
+  }
+
+  const message = update.message || update.edited_message;
+  if (message && message.chat) {
+    ctx.waitUntil(processMessage(message, env));
+  }
+
+  // Всегда 200 — иначе Telegram будет ретраить.
+  return new Response('OK');
+}
+
+async function processMessage(message, env) {
+  const chat = message.chat;
+  // Отвечаем только в личных чатах.
+  if (chat.type !== 'private') return;
+
+  const chatId = chat.id;
+  const text = (message.text || '').trim();
+  const lower = text.toLowerCase();
+
+  if (lower === '/unlink' || lower === '/stop' || lower === '/отключить') {
+    const code = await removeLink(env, chatId);
+    await tgCall(env.BOT_TOKEN, 'sendMessage', {
+      chat_id: chatId,
+      text: code
+        ? `Отключено. Номер №${code} больше не используется.\nЧтобы подключиться снова — отправьте боту любое сообщение.`
+        : 'Вы и так не подключены. Отправьте боту любое сообщение, чтобы получить номер подключения.',
+    });
+    return;
+  }
+
+  const { code, isNew } = await ensureCode(env, chatId);
+
+  await tgCall(env.BOT_TOKEN, 'sendMessage', {
+    chat_id: chatId,
+    text: isNew
+      ? 'Здравствуйте! Это бот Local Game Notifier.\n\n' +
+        `Ваш номер подключения: №${code}\n\n` +
+        'Введите этот номер в настройках программы (меню «три точки» → Настройки),\n' +
+        'и уведомления о найденных матчах будут приходить вам в Telegram.\n\n' +
+        'Чтобы отключиться, отправьте боту команду /unlink.'
+      : `Вы уже подключены к Local Game Notifier.\nВаш номер подключения: №${code}`,
+  });
+}
+
+async function handleStatus(request, url, env) {
+  if (!checkAppSecret(request, env)) return json({ ok: false, error: 'forbidden' }, 403);
+
+  const code = (url.searchParams.get('code') || '').trim();
+  if (!/^\d{6}$/.test(code)) return json({ ok: false, linked: false, error: 'bad_code' }, 400);
+
+  const chatId = await env.LINKS.get(`code:${code}`);
+  return json({ ok: true, linked: !!chatId });
+}
+
+async function handleNotify(request, env) {
+  if (!checkAppSecret(request, env)) return json({ ok: false, error: 'forbidden' }, 403);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: 'bad_request' }, 400);
+  }
+
+  const code = String(body.code || '').trim();
+  const text = String(body.text || '').slice(0, 4000);
+  if (!/^\d{6}$/.test(code) || !text) {
+    return json({ ok: false, error: 'bad_params' }, 400);
+  }
+
+  const chatId = await env.LINKS.get(`code:${code}`);
+  if (!chatId) return json({ ok: false, error: 'code_not_found' }, 404);
+
+  const result = await tgCall(env.BOT_TOKEN, 'sendMessage', { chat_id: Number(chatId), text });
+  if (!result.ok) return json({ ok: false, error: result.description || 'telegram_error' }, 502);
+  return json({ ok: true });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/webhook' && request.method === 'POST') {
+      return handleWebhook(request, env, ctx);
+    }
+    if (url.pathname === '/status' && request.method === 'GET') {
+      return handleStatus(request, url, env);
+    }
+    if (url.pathname === '/notify' && request.method === 'POST') {
+      return handleNotify(request, env);
+    }
+
+    return new Response('Local Game Notifier relay is running.', { status: 200 });
+  },
+};
