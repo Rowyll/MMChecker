@@ -2,6 +2,7 @@ bin/
 obj/
 publish/
 publish-standalone/
+publish-release/
 *.user
 .vs/
 server/node_modules/

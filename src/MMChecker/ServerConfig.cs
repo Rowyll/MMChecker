@@ -4,6 +4,7 @@ namespace MMChecker;
 /// Настройки центрального сервера (Cloudflare Worker), который хранит связку
 /// «номер подключения → chat_id» и рассылает уведомления всем пользователям.
 /// После развёртывания (server/deploy.sh) подставьте сюда реальный URL Worker.
+/// APP_SECRET должен совпадать со значением в server/secrets.env (не в git).
 /// </summary>
 public static class ServerConfig
 {
@@ -11,5 +12,5 @@ public static class ServerConfig
     public const string DefaultUrl = "https://local-game-notifier.artem-ibragimov04.workers.dev";
 
     /// <summary>Общий секрет для защиты эндпоинтов /status и /notify (совпадает с APP_SECRET в server/wrangler.toml).</summary>
-    public const string AppSecret = "c11553048cc4464e3cc881d9a6ab42bec27580ede953d3fd";
+    public const string AppSecret = "f2aa4989cf8f99bb80b49b09069313cde9fc442560e818a2aa9132ff4816ec35";
 }

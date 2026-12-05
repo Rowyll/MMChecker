@@ -27,8 +27,46 @@ function json(data, status = 200) {
   });
 }
 
+// Сравнение строк за постоянное время — чтобы ответ не выдавал секрет побайтово.
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = new TextEncoder().encode(a);
+  const bufB = new TextEncoder().encode(b);
+  if (bufA.length !== bufB.length) {
+    // Всё равно выполняем полный проход, чтобы время не зависело от длины.
+    let diff = 0;
+    for (let i = 0; i < bufA.length; i++) diff |= bufA[i] ^ (bufB[i % Math.max(bufB.length, 1)] || 0);
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < bufA.length; i++) diff |= bufA[i] ^ bufB[i];
+  return diff === 0;
+}
+
 function checkAppSecret(request, env) {
-  return request.headers.get('X-App-Secret') === env.APP_SECRET;
+  return safeEqual(request.headers.get('X-App-Secret'), env.APP_SECRET);
+}
+
+// Простой rate limiter на инстанс (best-effort между изолятами Cloudflare).
+// Дополняется бесплатными правилами Rate Limiting в дашборде Cloudflare —
+// они надёжнее, чем память изолята.
+const _hits = new Map(); // ip -> { count, resetAt }
+function rateLimited(ip, maxPerMinute) {
+  const now = Date.now();
+  let entry = _hits.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    entry = { count: 0, resetAt: now + 60_000 };
+    _hits.set(ip, entry);
+    if (_hits.size > 10_000) {
+      for (const [k, v] of _hits) if (now >= v.resetAt) _hits.delete(k);
+    }
+  }
+  entry.count++;
+  return entry.count > maxPerMinute;
+}
+
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') || 'unknown';
 }
 
 function randomCode() {
@@ -66,7 +104,7 @@ async function removeLink(env, chatId) {
 
 async function handleWebhook(request, env, ctx) {
   // Telegram присылает секрет в заголовке X-Telegram-Bot-Api-Secret-Token.
-  if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) {
+  if (!safeEqual(request.headers.get('X-Telegram-Bot-Api-Secret-Token'), env.WEBHOOK_SECRET)) {
     return new Response('Forbidden', { status: 403 });
   }
 
@@ -121,6 +159,7 @@ async function processMessage(message, env) {
 }
 
 async function handleStatus(request, url, env) {
+  if (rateLimited(clientIp(request), 60)) return json({ ok: false, error: 'rate_limited' }, 429);
   if (!checkAppSecret(request, env)) return json({ ok: false, error: 'forbidden' }, 403);
 
   const code = (url.searchParams.get('code') || '').trim();
@@ -131,6 +170,7 @@ async function handleStatus(request, url, env) {
 }
 
 async function handleNotify(request, env) {
+  if (rateLimited(clientIp(request), 20)) return json({ ok: false, error: 'rate_limited' }, 429);
   if (!checkAppSecret(request, env)) return json({ ok: false, error: 'forbidden' }, 403);
 
   let body;
