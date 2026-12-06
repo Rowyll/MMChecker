@@ -9,6 +9,17 @@ public static class TrayIconFactory
 
     public static Icon Create()
     {
+        // Основной вариант — встроенная иконка приложения (app.ico): единый стиль с exe.
+        try
+        {
+            using var stream = typeof(TrayIconFactory).Assembly.GetManifestResourceStream("MMChecker.app.ico");
+            if (stream != null) return new Icon(stream);
+        }
+        catch
+        {
+            // При любой проблеме — рисуем программно, как раньше.
+        }
+
         using var bitmap = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bitmap))
         {

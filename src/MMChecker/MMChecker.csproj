@@ -11,7 +11,8 @@
     <AssemblyName>MMChecker</AssemblyName>
     <RootNamespace>MMChecker</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.7</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>1.0.8</Version>
     <Product>MMChecker</Product>
     <Description>Уведомления о найденных матчах в играх</Description>
   </PropertyGroup>
@@ -19,6 +20,9 @@
   <ItemGroup>
     <!-- WMI-события запуска/остановки процессов (Win32_ProcessStartTrace/StopTrace) -->
     <PackageReference Include="System.Management" Version="8.0.0" />
+    <!-- Значок приложения: Resource — для XAML (Icon="app.ico"), EmbeddedResource — для загрузки из кода в трее -->
+    <Resource Include="app.ico" />
+    <EmbeddedResource Include="app.ico" />
   </ItemGroup>
 
 </Project>

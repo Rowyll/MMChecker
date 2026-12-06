@@ -200,7 +200,8 @@
                             <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5"
                                     BorderBrush="{StaticResource LineBrush}" Background="{StaticResource InputBrush}"
                                     VerticalAlignment="Center">
-                                <Path x:Name="Check" Data="M 4,9 L 7.5,12.5 L 14,5" Stroke="#FFFFFF" StrokeThickness="2"
+                                <Path x:Name="Check" Data="M 0,4 L 3.5,7.5 L 10,0" Stroke="#FFFFFF" StrokeThickness="2"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
                                       Visibility="Collapsed" Stretch="None"/>
                             </Border>
                             <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>

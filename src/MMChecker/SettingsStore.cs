@@ -7,7 +7,6 @@ public class AppSettings
 {
     public bool AutostartEnabled { get; set; } = false;
     public bool MinimizeToTray { get; set; } = true;
-    public bool SoundEnabled { get; set; } = true;
 
     /// <summary>Включено ли отслеживание игр из games.json.</summary>
     public bool TrackingEnabled { get; set; } = true;

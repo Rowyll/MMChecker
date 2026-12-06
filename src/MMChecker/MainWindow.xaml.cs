@@ -43,6 +43,7 @@ public partial class MainWindow : Window
     private readonly Notifier _notifier;
     private readonly Icon _appIcon;
     private readonly System.Windows.Forms.Timer _revertTimer;
+    private readonly System.Windows.Threading.DispatcherTimer _linkCheckTimer;
     private readonly List<GameEntry> _games;
 
     private string _currentGame = "";
@@ -72,7 +73,7 @@ public partial class MainWindow : Window
         };
         _trayIcon.DoubleClick += (_, _) => ShowFromTray();
 
-        _notifier = new Notifier(_trayIcon, () => _settings.SoundEnabled);
+        _notifier = new Notifier(_trayIcon);
 
         _monitor = new GameMonitor(_games);
         _monitor.GameStarted += OnGameStarted;
@@ -93,11 +94,11 @@ public partial class MainWindow : Window
 
         // Начальное состояние элементов настроек (события Checked/Unchecked сработают и сохранят те же значения).
         AutostartCheck.IsChecked = _settings.AutostartEnabled;
-        SoundCheck.IsChecked = _settings.SoundEnabled;
         TrayRadio.IsChecked = _settings.MinimizeToTray;
         ExitRadio.IsChecked = !_settings.MinimizeToTray;
 
         if (_settings.TrackingEnabled) _monitor.Start();
+        ApplyConnectionState();
         UpdateStatusForCurrentState();
 
         // Тихая проверка обновлений при запуске — не блокирует интерфейс.
@@ -105,6 +106,12 @@ public partial class MainWindow : Window
 
         // Тихая проверка привязки кода при запуске (без уведомлений в Telegram).
         _ = VerifyConnectionWithServerAsync();
+
+        // Периодическая тихая проверка привязки: если код отвязали в боте (/unlink),
+        // приложение само переведёт статус в «не подключено».
+        _linkCheckTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+        _linkCheckTimer.Tick += (_, _) => _ = VerifyConnectionWithServerAsync();
+        _linkCheckTimer.Start();
     }
 
     // ---------- обновления ----------
@@ -137,7 +144,8 @@ public partial class MainWindow : Window
 
         if (info == null || !UpdateChecker.IsNewer(info.Tag))
         {
-            if (!silent) SetUpdateStatus($"Установлена актуальная версия {UpdateChecker.CurrentVersion}.", Success);
+            // Короткий текст без номера версии — умещается в одну строку и не растягивает окно.
+            SetUpdateStatus("Установлена актуальная версия.", Success);
             return;
         }
 
@@ -476,7 +484,11 @@ public partial class MainWindow : Window
         bool connected = IsTelegramReady();
         ConnDot.Fill = new SolidColorBrush(connected ? Success : Idle);
         ConnLabel.Text = connected ? "Подключено" : (invalidCodeText ?? "Не подключено");
-        DisconnectButton.IsEnabled = connected;
+
+        // Единственная кнопка подключения: когда бот подключён — только «Отключить», иначе — только «Подключить».
+        DisconnectButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+        ConnectButton.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+        CodeBox.IsEnabled = !connected;
     }
 
     /// <summary>
@@ -494,6 +506,8 @@ public partial class MainWindow : Window
             SettingsStore.Save(_settings);
             ApplyConnectionState("Неверный код");
             UpdateStatusForCurrentState();
+            // Один раз сообщаем в трее, что код отвязан; дальше IsTelegramReady() == false и проверка молчит.
+            _notifier.Show("MMChecker", "Код был отвязан в боте. Подключение сброшено — введите новый код, чтобы снова получать уведомления.", 8000);
         }
     }
 
@@ -567,7 +581,13 @@ public partial class MainWindow : Window
                 "MMChecker: тестовое сообщение. Так будут приходить уведомления о найденных матчах.", cts.Token);
 
             if (ok) _notifier.Show("Telegram", "Тестовое сообщение доставлено.", 4000);
-            else _notifier.Show("Telegram", message, 6000);
+            else
+            {
+                _notifier.Show("Telegram", message, 6000);
+                // Если сервер сказал «код не найден» — значит его отвязали в боте;
+                // синхронизируем локальный статус сразу.
+                _ = VerifyConnectionWithServerAsync();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -605,12 +625,6 @@ public partial class MainWindow : Window
         SettingsStore.Save(_settings);
     }
 
-    private void OnSoundChanged(object sender, RoutedEventArgs e)
-    {
-        _settings.SoundEnabled = SoundCheck.IsChecked == true;
-        SettingsStore.Save(_settings);
-    }
-
     // ---------- жизненный цикл ----------
 
     private void OnCloseClicked(object sender, RoutedEventArgs e)
@@ -642,6 +656,7 @@ public partial class MainWindow : Window
 
         _monitor.Dispose();
         _revertTimer.Dispose();
+        _linkCheckTimer.Stop();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
         base.OnClosing(e);
