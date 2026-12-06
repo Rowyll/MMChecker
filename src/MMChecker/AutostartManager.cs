@@ -18,7 +18,7 @@ public static class AutostartManager
 
             if (settings.AutostartEnabled)
             {
-                string exePath = Environment.ProcessPath ?? Application.ExecutablePath;
+                string exePath = Environment.ProcessPath ?? "";
                 key.SetValue(ValueName, $"\"{exePath}\"");
             }
             else

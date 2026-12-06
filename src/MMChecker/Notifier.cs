@@ -3,9 +3,9 @@ namespace MMChecker;
 /// <summary>Показывает уведомления через значок в системном трее.</summary>
 public class Notifier
 {
-    private readonly NotifyIcon _trayIcon;
+    private readonly TrayIconNative _trayIcon;
 
-    public Notifier(NotifyIcon trayIcon)
+    public Notifier(TrayIconNative trayIcon)
     {
         _trayIcon = trayIcon;
     }
@@ -14,7 +14,7 @@ public class Notifier
     {
         try
         {
-            _trayIcon.ShowBalloonTip(durationMs, title, text, ToolTipIcon.Info);
+            _trayIcon.ShowBalloon(title, text, durationMs);
         }
         catch
         {

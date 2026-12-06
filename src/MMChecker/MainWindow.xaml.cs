@@ -39,10 +39,9 @@ public partial class MainWindow : Window
 
     private readonly AppSettings _settings;
     private readonly GameMonitor _monitor;
-    private readonly NotifyIcon _trayIcon;
+    private readonly TrayIconNative _trayIcon;
     private readonly Notifier _notifier;
-    private readonly Icon _appIcon;
-    private readonly System.Windows.Forms.Timer _revertTimer;
+    private readonly System.Windows.Threading.DispatcherTimer _revertTimer;
     private readonly System.Windows.Threading.DispatcherTimer _linkCheckTimer;
     private readonly List<GameEntry> _games;
 
@@ -56,22 +55,11 @@ public partial class MainWindow : Window
         _settings = SettingsStore.Load();
         _games = GameCatalog.Load();
 
-        _appIcon = TrayIconFactory.Create();
-
-        // Значок в системном трее.
-        var menu = new ContextMenuStrip { BackColor = System.Drawing.Color.FromArgb(29, 33, 41), ForeColor = System.Drawing.Color.FromArgb(236, 238, 240) };
-        menu.Items.Add("Открыть MMChecker", null, (_, _) => ShowFromTray());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Выход", null, (_, _) => ExitApp());
-
-        _trayIcon = new NotifyIcon
-        {
-            Icon = _appIcon,
-            Visible = true,
-            Text = "MMChecker — ожидание игры",
-            ContextMenuStrip = menu
-        };
-        _trayIcon.DoubleClick += (_, _) => ShowFromTray();
+        // Значок в системном трее (чистый Win32, без WinForms).
+        _trayIcon = new TrayIconNative(TrayIconFactory.CreateIconHandle());
+        _trayIcon.OpenRequested += ShowFromTray; // двойной клик или пункт меню «Открыть MMChecker»
+        _trayIcon.ExitRequested += ExitApp;
+        _trayIcon.Text = "MMChecker — ожидание игры";
 
         _notifier = new Notifier(_trayIcon);
 
@@ -81,7 +69,7 @@ public partial class MainWindow : Window
         _monitor.MatchFound += OnMatchFound;
 
         // Через 90 секунд статус «Матч найден» возвращается к «Игра запущена».
-        _revertTimer = new System.Windows.Forms.Timer { Interval = 90_000 };
+        _revertTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90_000) };
         _revertTimer.Tick += (_, _) =>
         {
             _revertTimer.Stop();
@@ -655,9 +643,8 @@ public partial class MainWindow : Window
         }
 
         _monitor.Dispose();
-        _revertTimer.Dispose();
+        _revertTimer.Stop();
         _linkCheckTimer.Stop();
-        _trayIcon.Visible = false;
         _trayIcon.Dispose();
         base.OnClosing(e);
     }

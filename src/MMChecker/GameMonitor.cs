@@ -29,7 +29,7 @@ public class GameMonitor : IDisposable
     private readonly System.Windows.Threading.Dispatcher _dispatcher;
     private ManagementEventWatcher? _startWatcher;
     private ManagementEventWatcher? _stopWatcher;
-    private readonly System.Windows.Forms.Timer _timer;
+    private readonly System.Windows.Threading.DispatcherTimer _timer;
     private FlashReceiver? _receiver;
     private bool _hookRegistered;
     private uint _gamePid;
@@ -53,7 +53,7 @@ public class GameMonitor : IDisposable
         _games = games;
         _processNames = new HashSet<string>(games.Select(g => g.Process), StringComparer.OrdinalIgnoreCase);
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-        _timer = new System.Windows.Forms.Timer { Interval = (int)FastPollInterval.TotalMilliseconds };
+        _timer = new System.Windows.Threading.DispatcherTimer { Interval = FastPollInterval };
         _timer.Tick += (_, _) => Tick();
 
         // Одноразовый таймер «догрузки»: окно игры создаётся не мгновенно после старта процесса —
@@ -68,7 +68,7 @@ public class GameMonitor : IDisposable
 
     public void Start()
     {
-        if (!_timer.Enabled) _timer.Start(); // контрольный опрос — страховка на случай сбоя WMI-подписки
+        if (!_timer.IsEnabled) _timer.Start(); // контрольный опрос — страховка на случай сбоя WMI-подписки
         TryStartWmiWatchers();
         Tick(); // сразу проверить, не запущена ли игра уже сейчас
     }
@@ -143,8 +143,8 @@ public class GameMonitor : IDisposable
 
             // Событие подтверждает, что WMI-подписка жива — замедляем контрольный опрос.
             _lastWmiEventAt = DateTime.Now;
-            if (_timer.Interval != (int)SlowPollInterval.TotalMilliseconds)
-                _timer.Interval = (int)SlowPollInterval.TotalMilliseconds;
+            if (_timer.Interval != SlowPollInterval)
+                _timer.Interval = SlowPollInterval;
 
             // Окно игры могло ещё не создаться к моменту события — через ~300 мс проверим ещё раз.
             _settleTimer?.Stop();
@@ -165,9 +165,9 @@ public class GameMonitor : IDisposable
         // возвращаем быстрый опрос — вдруг подписка отвалилась.
         if (_lastWmiEventAt != DateTime.MinValue
             && (DateTime.Now - _lastWmiEventAt) > WmiFreshWindow
-            && _timer.Interval != (int)FastPollInterval.TotalMilliseconds)
+            && _timer.Interval != FastPollInterval)
         {
-            _timer.Interval = (int)FastPollInterval.TotalMilliseconds;
+            _timer.Interval = FastPollInterval;
         }
 
         // Ищем любую игру из списка среди процессов.
@@ -222,7 +222,6 @@ public class GameMonitor : IDisposable
         if (_receiver == null)
         {
             _receiver = new FlashReceiver(OnShellMessage);
-            _receiver.CreateHandle(new CreateParams());
         }
 
         if (!_hookRegistered && NativeMethods.RegisterShellHookWindow(_receiver.Handle))
@@ -309,26 +308,42 @@ public class GameMonitor : IDisposable
         _startWatcher?.Dispose();
         _stopWatcher?.Dispose();
         _settleTimer?.Stop();
-        _timer.Dispose();
+        _timer.Stop();
         Detach(fireStopped: false);
-        if (_receiver != null && _receiver.Handle != IntPtr.Zero)
-            _receiver.DestroyHandle();
+        _receiver?.Dispose();
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Скрытое окно-приёмник, которое получает shell-сообщения.</summary>
-    private sealed class FlashReceiver : NativeWindow
+    /// <summary>
+    /// Скрытое message-only окно-приёмник, которое получает shell-сообщения (HSHELL_FLASH).
+    /// Реализовано через HwndSource.AddHook — без WinForms NativeWindow.
+    /// </summary>
+    private sealed class FlashReceiver : IDisposable
     {
-        private readonly Action<IntPtr> _onFlash;
+        private readonly System.Windows.Interop.HwndSource _source;
 
-        public FlashReceiver(Action<IntPtr> onFlash) => _onFlash = onFlash;
+        public IntPtr Handle => _source.Handle;
 
-        protected override void WndProc(ref Message m)
+        public FlashReceiver(Action<IntPtr> onFlash)
         {
-            if (m.Msg == NativeMethods.HSHELL_FLASH)
-                _onFlash(m.LParam);
+            var parameters = new System.Windows.Interop.HwndSourceParameters("MMChecker.Flash")
+            {
+                ParentWindow = new IntPtr(-3), // HWND_MESSAGE — окно только для сообщений
+                Width = 0,
+                Height = 0
+            };
+            _source = new System.Windows.Interop.HwndSource(parameters);
+            _source.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+            {
+                if (msg == NativeMethods.HSHELL_FLASH)
+                    onFlash(lParam);
+                return IntPtr.Zero;
+            });
+        }
 
-            base.WndProc(ref m);
+        public void Dispose()
+        {
+            // Message-only окно уничтожится вместе с процессом; отдельного закрытия не требуется.
         }
     }
 }
