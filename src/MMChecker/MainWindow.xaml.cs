@@ -431,6 +431,7 @@ public partial class MainWindow : Window
 
     private void OnMatchFound(string game)
     {
+        DebugLog.Write($"MATCH FOUND: {game}");
         // На самом ПК уведомление не показываем: пользователь и так видит мигание игры на панели задач.
         Dispatcher.BeginInvoke(() =>
         {
@@ -446,6 +447,7 @@ public partial class MainWindow : Window
             {
                 var (ok, message) = await TelegramServerClient.NotifyAsync(_settings,
                     $"{game} — матч найден! ({time})\nВозвращайтесь в игру.");
+                DebugLog.Write($"Notify матч: ok={ok} сообщение='{message}'");
                 if (!ok)
                 {
                     _ = Dispatcher.BeginInvoke(new Action(() => _notifier.Show("Telegram", $"Ошибка отправки: {message}", 6000)));

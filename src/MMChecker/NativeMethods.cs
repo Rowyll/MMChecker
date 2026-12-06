@@ -5,8 +5,20 @@ namespace MMChecker;
 
 internal static class NativeMethods
 {
-    /// <summary>Сообщение shell-хука: окно мигает (событие HSHELL_FLASH).</summary>
-    public const int HSHELL_FLASH = 0x8003;
+    /// <summary>Сообщение shell-хука: окно мигает. В WinUser.h: HSHELL_FLASH = (HSHELL_REDRAW|HSHELL_HIGHBIT) = 6 | 0x8000 = 0x8006.</summary>
+    public const int HSHELL_FLASH = 0x8006;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessageW(string lpString);
+
+    private static uint? _shellHookMsgId;
+
+    /// <summary>
+    /// ID зарегистрированного сообщения "SHELLHOOK". На Windows 11 (build 26xxx+) сообщения shell-хука
+    /// приходят завёрнутыми: msg = этот динамический ID, а настоящий код HSHELL лежит в wParam.
+    /// Значение ID различается между системами — его нужно получать в рантайме, а не хардкодить.
+    /// </summary>
+    public static uint ShellHookMsgId => _shellHookMsgId ??= RegisterWindowMessageW("SHELLHOOK");
 
     [DllImport("user32.dll")]
     public static extern bool RegisterShellHookWindow(IntPtr hWnd);

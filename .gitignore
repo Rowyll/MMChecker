@@ -11,3 +11,7 @@ server/.devtools/
 server/secrets.env
 .test/
 PROMPT_FOR_SESSION.md
+_diag/
+_flasher/
+_listener/
+mem.ps1

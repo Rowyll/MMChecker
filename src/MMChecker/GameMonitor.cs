@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace MMChecker;
@@ -22,7 +23,7 @@ public class GameMonitor : IDisposable
     private static readonly TimeSpan SlowPollInterval = TimeSpan.FromSeconds(20);
     // Если свежих WMI-событий по играм не было дольше этого окна — считаем подписку неподтверждённой и ускоряем опрос.
     private static readonly TimeSpan WmiFreshWindow = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan MatchDebounce = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MatchDebounce = TimeSpan.FromMinutes(1);
 
     private readonly List<GameEntry> _games;
     private readonly HashSet<string> _processNames; // имена процессов игр, без расширений
@@ -141,6 +142,7 @@ public class GameMonitor : IDisposable
             var name = e.NewEvent["ProcessName"]?.ToString();
             if (string.IsNullOrEmpty(name) || !_processNames.Contains(name)) return;
 
+            DebugLog.Write($"WMI: процесс {name}");
             // Событие подтверждает, что WMI-подписка жива — замедляем контрольный опрос.
             _lastWmiEventAt = DateTime.Now;
             if (_timer.Interval != SlowPollInterval)
@@ -224,8 +226,12 @@ public class GameMonitor : IDisposable
             _receiver = new FlashReceiver(OnShellMessage);
         }
 
-        if (!_hookRegistered && NativeMethods.RegisterShellHookWindow(_receiver.Handle))
-            _hookRegistered = true;
+        if (!_hookRegistered)
+        {
+            bool registered = NativeMethods.RegisterShellHookWindow(_receiver.Handle);
+            _hookRegistered = registered;
+            DebugLog.Write($"Attach: pid={pid} hwnd={hwnd} игра='{gameName}' hook={(registered ? "ok" : "ОШИБКА RegisterShellHookWindow, err=" + Marshal.GetLastWin32Error())}");
+        }
 
         if (!wasAttached) GameStarted?.Invoke(_currentGame);
     }
@@ -241,6 +247,7 @@ public class GameMonitor : IDisposable
         {
             NativeMethods.DeregisterShellHookWindow(_receiver.Handle);
             _hookRegistered = false;
+            DebugLog.Write("Detach: hook снят");
         }
 
         if (wasAttached && fireStopped) GameStopped?.Invoke();
@@ -252,6 +259,7 @@ public class GameMonitor : IDisposable
 
         // Событие могло прийти от другого окна — проверяем, что оно принадлежит игре.
         NativeMethods.GetWindowThreadProcessId(flashingHwnd, out uint pid);
+        DebugLog.Write($"HSHELL_FLASH: hwnd={flashingHwnd} pid={pid} игра_pid={_gamePid}");
         if (pid != _gamePid) return;
 
         // Игра может мигать иконкой несколько раз подряд (FLASHW_TIMERNOFG) —
@@ -328,14 +336,24 @@ public class GameMonitor : IDisposable
         {
             var parameters = new System.Windows.Interop.HwndSourceParameters("MMChecker.Flash")
             {
-                ParentWindow = new IntPtr(-3), // HWND_MESSAGE — окно только для сообщений
                 Width = 0,
-                Height = 0
+                Height = 0,
+                WindowStyle = 0 // тест: не message-only, а обычное скрытое окно
             };
             _source = new System.Windows.Interop.HwndSource(parameters);
             _source.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
             {
-                if (msg == NativeMethods.HSHELL_FLASH)
+                // Windows 11 (build 26xxx+) доставляет сообщения shell-хука завёрнутыми:
+                // msg = зарегистрированное сообщение "SHELLHOOK" (ID получается в рантайме),
+                // а настоящий код HSHELL лежит в wParam. На более старых версиях Windows
+                // msg сам является кодом HSHELL — поддерживаем оба варианта.
+                bool wrapped = msg == (int)NativeMethods.ShellHookMsgId;
+                int code = wrapped ? wParam.ToInt32() : msg;
+
+                if (code >= 0x8000 && code <= 0x8FFF)
+                    DebugLog.Write($"ShellHook wrapped={wrapped} code=0x{code:X4} wp={wParam} lp={lParam}");
+
+                if (code == NativeMethods.HSHELL_FLASH)
                     onFlash(lParam);
                 return IntPtr.Zero;
             });
