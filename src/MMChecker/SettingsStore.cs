@@ -24,14 +24,36 @@ public class AppSettings
 
 public static class SettingsStore
 {
-    private static string FilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "LocalGameNotifier", "settings.json");
+    private const string DataFolder = "MMChecker";
+    private const string LegacyDataFolder = "LocalGameNotifier";
+
+    private static string AppData => Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+
+    private static string FilePath => Path.Combine(AppData, DataFolder, "settings.json");
+
+    /// <summary>Одноразовый перенос настроек из старой папки %APPDATA%\LocalGameNotifier в %APPDATA%\MMChecker.</summary>
+    private static void MigrateFromLegacy()
+    {
+        try
+        {
+            var legacy = Path.Combine(AppData, LegacyDataFolder, "settings.json");
+            if (!File.Exists(FilePath) && File.Exists(legacy))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                File.Copy(legacy, FilePath);
+            }
+        }
+        catch
+        {
+            // перенос не критичен — используем значения по умолчанию
+        }
+    }
 
     public static AppSettings Load()
     {
         try
         {
+            MigrateFromLegacy();
             if (File.Exists(FilePath))
                 return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
         }

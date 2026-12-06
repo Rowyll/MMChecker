@@ -11,14 +11,14 @@ public class GameEntry
 }
 
 /// <summary>
-/// Список отслеживаемых игр хранится в games.json (%APPDATA%\LocalGameNotifier).
+/// Список отслеживаемых игр хранится в games.json (%APPDATA%\MMChecker).
 /// Пользователь не выбирает игры вручную — приложение само определяет их по этому списку.
 /// </summary>
 public static class GameCatalog
 {
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "LocalGameNotifier", "games.json");
+        "MMChecker", "games.json");
 
     public static List<GameEntry> Load()
     {

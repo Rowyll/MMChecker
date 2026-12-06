@@ -7,7 +7,7 @@
         Background="Transparent"
         ResizeMode="NoResize"
         SizeToContent="Height"
-        Width="380"
+        Width="420"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI"
         TextOptions.TextFormattingMode="Display"
@@ -37,7 +37,7 @@
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Button.Template>
-                    <TextBlock Text="Да, установить" FontSize="13" Foreground="#FFFFFF"/>
+                    <TextBlock Text="Да" FontSize="13" Foreground="#FFFFFF"/>
                 </Button>
 
                 <Button Click="OnNoClicked" Cursor="Hand" Margin="8,0,0,0">
