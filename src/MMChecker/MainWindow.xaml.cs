@@ -89,6 +89,9 @@ public partial class MainWindow : Window
 
         // Тихая проверка обновлений при запуске — не блокирует интерфейс.
         _ = CheckForUpdatesAsync(silent: true);
+
+        // Тихая проверка привязки кода при запуске (без уведомлений в Telegram).
+        _ = VerifyConnectionWithServerAsync();
     }
 
     // ---------- обновления ----------
@@ -368,11 +371,11 @@ public partial class MainWindow : Window
 
     private void OnMatchFound(string game)
     {
+        // На самом ПК уведомление не показываем: пользователь и так видит мигание игры на панели задач.
         Dispatcher.BeginInvoke(() =>
         {
             SetStatus(Success, "Матч найден", $"Время: {DateTime.Now:HH:mm:ss}");
             _revertTimer.Start();
-            _notifier.Show(game, "Матч найден! Возвращайтесь в игру.");
         });
 
         // Отправка в Telegram не блокирует интерфейс.
@@ -399,10 +402,35 @@ public partial class MainWindow : Window
 
     private void RefreshConnectionStatus()
     {
+        // Мгновенное локальное состояние, затем тихая проверка на сервере (без уведомлений в Telegram).
+        ApplyConnectionState();
+        _ = VerifyConnectionWithServerAsync();
+    }
+
+    private void ApplyConnectionState(string? invalidCodeText = null)
+    {
         bool connected = IsTelegramReady();
         ConnDot.Fill = new SolidColorBrush(connected ? Success : Idle);
-        ConnLabel.Text = connected ? "Подключено" : "Не подключено";
+        ConnLabel.Text = connected ? "Подключено" : (invalidCodeText ?? "Не подключено");
         DisconnectButton.IsEnabled = connected;
+    }
+
+    /// <summary>
+    /// Тихо спрашивает сервер, привязан ли сохранённый код. Если код отвязали в боте —
+    /// чистим его локально и переводим интерфейс в состояние «не подключено».
+    /// </summary>
+    private async Task VerifyConnectionWithServerAsync()
+    {
+        if (!IsTelegramReady()) return;
+
+        var check = await TelegramServerClient.CheckLinkAsync(_settings, _settings.LinkedCode);
+        if (check == TelegramServerClient.LinkCheck.NotLinked)
+        {
+            _settings.LinkedCode = "";
+            SettingsStore.Save(_settings);
+            ApplyConnectionState("Неверный код");
+            UpdateStatusForCurrentState();
+        }
     }
 
     private async void OnConnectClicked(object sender, RoutedEventArgs e)

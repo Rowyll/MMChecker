@@ -18,34 +18,49 @@ public static class TelegramServerClient
         return url.TrimEnd('/');
     }
 
-    /// <summary>Проверяет на сервере, существует ли номер подключения пользователя.</summary>
+    /// <summary>Результат проверки кода подключения на сервере.</summary>
+    public enum LinkCheck { Linked, NotLinked, Unreachable }
+
+    /// <summary>Проверяет на сервере, привязан ли код подключения к пользователю. Тихо, без уведомлений в Telegram.</summary>
+    public static async Task<LinkCheck> CheckLinkAsync(AppSettings settings, string code)
+    {
+        var server = ServerUrl(settings);
+        if (server.Length == 0 || string.IsNullOrWhiteSpace(code))
+            return LinkCheck.Unreachable;
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{server}/status?code={Uri.EscapeDataString(code)}");
+            request.Headers.Add("X-App-Secret", ServerConfig.AppSecret);
+
+            using var response = await Http.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+                return LinkCheck.Unreachable;
+
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            bool linked = doc.RootElement.TryGetProperty("linked", out var el) && el.GetBoolean();
+            return linked ? LinkCheck.Linked : LinkCheck.NotLinked;
+        }
+        catch
+        {
+            return LinkCheck.Unreachable;
+        }
+    }
+
+    /// <summary>Проверяет код подключения с человекочитаемым сообщением для интерфейса.</summary>
     public static async Task<(bool Ok, string Message)> CheckCodeAsync(AppSettings settings, string code)
     {
         var server = ServerUrl(settings);
         if (server.Length == 0)
             return (false, "Сервер не настроен: укажите URL центрального сервера в настройках.");
 
-        try
+        var check = await CheckLinkAsync(settings, code);
+        return check switch
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{server}/status?code={code}");
-            request.Headers.Add("X-App-Secret", ServerConfig.AppSecret);
-
-            using var response = await Http.SendAsync(request);
-            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
-                return (false, "Сервер отклонил запрос: неверный общий секрет.");
-            if (!response.IsSuccessStatusCode)
-                return (false, $"Сервер ответил ошибкой: {(int)response.StatusCode}.");
-
-            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            bool linked = doc.RootElement.TryGetProperty("linked", out var el) && el.GetBoolean();
-            return linked
-                ? (true, "")
-                : (false, "Номер не найден. Убедитесь, что вы отправили боту сообщение и получили номер.");
-        }
-        catch (Exception ex)
-        {
-            return (false, $"Сервер недоступен: {ex.Message}");
-        }
+            LinkCheck.Linked => (true, ""),
+            LinkCheck.NotLinked => (false, "Код не найден на сервере. Убедитесь, что вы отправили боту сообщение и ввели актуальный код."),
+            _ => (false, "Сервер недоступен: проверьте подключение к интернету.")
+        };
     }
 
     /// <summary>Отправляет текст в Telegram пользователю по его номеру подключения.</summary>
