@@ -55,7 +55,16 @@ public static class SettingsStore
         {
             MigrateFromLegacy();
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+            {
+                var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+                // Старый адрес сервера (Worker удалён) — мигрируем на актуальный.
+                if (IsLegacyServerUrl(settings.ServerUrl))
+                {
+                    settings.ServerUrl = ServerConfig.DefaultUrl;
+                    Save(settings);
+                }
+                return settings;
+            }
         }
         catch
         {
@@ -64,6 +73,10 @@ public static class SettingsStore
 
         return new AppSettings();
     }
+
+    private static bool IsLegacyServerUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) &&
+        url.Trim().TrimEnd('/').Equals(ServerConfig.LegacyUrl, StringComparison.OrdinalIgnoreCase);
 
     public static void Save(AppSettings settings)
     {

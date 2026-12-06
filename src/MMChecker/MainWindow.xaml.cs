@@ -321,8 +321,8 @@ public partial class MainWindow : Window
         }
 
         FooterText.Text = IsTelegramReady()
-            ? $"Telegram: подключено — номер №{_settings.LinkedCode}. Уведомления о матчах будут приходить в Telegram."
-            : "Telegram: не подключено. Откройте бота, отправьте ему любое сообщение и введите полученный номер подключения в настройках.";
+            ? $"Telegram: подключено — код {_settings.LinkedCode}. Уведомления о матчах будут приходить в Telegram."
+            : "Telegram: не подключено. Откройте бота, отправьте ему любое сообщение и введите полученный код подключения в настройках.";
     }
 
     private void SetStatus(WpfColor titleColor, string title, string subtitle)
@@ -407,10 +407,10 @@ public partial class MainWindow : Window
 
     private async void OnConnectClicked(object sender, RoutedEventArgs e)
     {
-        string code = CodeBox.Text.Trim();
-        if (code.Length != 6 || !code.All(char.IsDigit))
+        string code = CodeBox.Text.Trim().ToUpperInvariant();
+        if (code.Length != 6 || !code.All(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
         {
-            SetResult("Номер подключения — это шесть цифр.", Error);
+            SetResult("Код подключения — 6 символов: заглавные латинские буквы и цифры.", Error);
             return;
         }
 

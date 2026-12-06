@@ -69,11 +69,20 @@ function clientIp(request) {
   return request.headers.get('CF-Connecting-IP') || 'unknown';
 }
 
+// Алфавит кода: заглавные латинские буквы и цифры (36 символов).
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
 function randomCode() {
-  // Равномерный шестизначный номер от 100000 до 999999.
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  return String(100000 + (buf[0] % 900000));
+  // Равномерный код из 6 символов алфавита [A-Z0-9].
+  // Отбрасываем значения >= 252 (кратным 36), чтобы модуло не смещало распределение.
+  const bytes = new Uint8Array(1);
+  let code = '';
+  while (code.length < 6) {
+    crypto.getRandomValues(bytes);
+    if (bytes[0] >= 252) continue; // rejection sampling для равномерности
+    code += CODE_ALPHABET[bytes[0] % CODE_ALPHABET.length];
+  }
+  return code;
 }
 
 async function ensureCode(env, chatId) {
@@ -138,7 +147,7 @@ async function processMessage(message, env) {
     await tgCall(env.BOT_TOKEN, 'sendMessage', {
       chat_id: chatId,
       text: code
-        ? `Отключено. Номер №${code} больше не используется.\nЧтобы подключиться снова — отправьте боту любое сообщение.`
+        ? `Отключено. Код «${code}» больше не используется.\nЧтобы подключиться снова — отправьте боту любое сообщение.`
         : 'Вы и так не подключены. Отправьте боту любое сообщение, чтобы получить номер подключения.',
     });
     return;
@@ -150,11 +159,11 @@ async function processMessage(message, env) {
     chat_id: chatId,
     text: isNew
       ? 'Здравствуйте! Это бот Local Game Notifier.\n\n' +
-        `Ваш номер подключения: №${code}\n\n` +
+        `Ваш код подключения: ${code}\n\n` +
         'Введите этот номер в настройках программы (меню «три точки» → Настройки),\n' +
         'и уведомления о найденных матчах будут приходить вам в Telegram.\n\n' +
         'Чтобы отключиться, отправьте боту команду /unlink.'
-      : `Вы уже подключены к Local Game Notifier.\nВаш номер подключения: №${code}`,
+      : `Вы уже подключены к Local Game Notifier.\nВаш код подключения: ${code}`,
   });
 }
 
@@ -162,8 +171,8 @@ async function handleStatus(request, url, env) {
   if (rateLimited(clientIp(request), 60)) return json({ ok: false, error: 'rate_limited' }, 429);
   if (!checkAppSecret(request, env)) return json({ ok: false, error: 'forbidden' }, 403);
 
-  const code = (url.searchParams.get('code') || '').trim();
-  if (!/^\d{6}$/.test(code)) return json({ ok: false, linked: false, error: 'bad_code' }, 400);
+  const code = (url.searchParams.get('code') || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return json({ ok: false, linked: false, error: 'bad_code' }, 400);
 
   const chatId = await env.LINKS.get(`code:${code}`);
   return json({ ok: true, linked: !!chatId });
@@ -180,9 +189,9 @@ async function handleNotify(request, env) {
     return json({ ok: false, error: 'bad_request' }, 400);
   }
 
-  const code = String(body.code || '').trim();
+  const code = String(body.code || '').trim().toUpperCase();
   const text = String(body.text || '').slice(0, 4000);
-  if (!/^\d{6}$/.test(code) || !text) {
+  if (!/^[A-Z0-9]{6}$/.test(code) || !text) {
     return json({ ok: false, error: 'bad_params' }, 400);
   }
 
