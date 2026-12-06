@@ -13,184 +13,7 @@
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True">
 
-    <Window.Resources>
-        <!-- Палитра -->
-        <SolidColorBrush x:Key="BgBrush" Color="#14161B"/>
-        <SolidColorBrush x:Key="CardBrush" Color="#1D2129"/>
-        <SolidColorBrush x:Key="InputBrush" Color="#12151A"/>
-        <SolidColorBrush x:Key="LineBrush" Color="#3A4150"/>
-        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#ECEEF0"/>
-        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#8B9096"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#5B7CFA"/>
-        <SolidColorBrush x:Key="SuccessBrush" Color="#3FB27F"/>
-
-        <!-- Всплывающие подсказки -->
-        <Style TargetType="ToolTip">
-            <Setter Property="Background" Value="#232936"/>
-            <Setter Property="Foreground" Value="#ECEEF0"/>
-            <Setter Property="BorderBrush" Value="#3A4150"/>
-            <Setter Property="FontSize" Value="12"/>
-        </Style>
-
-        <!-- Поле ввода -->
-        <Style x:Key="DarkInput" TargetType="TextBox">
-            <Setter Property="Background" Value="{StaticResource InputBrush}"/>
-            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-            <Setter Property="CaretBrush" Value="#ECEEF0"/>
-            <Setter Property="BorderBrush" Value="#333B4C"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Padding" Value="8,6"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
-
-        <!-- Иконочная кнопка (шестерёнка, крестик) -->
-        <Style x:Key="IconButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="7">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2A3040"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Обычная плоская кнопка -->
-        <Style x:Key="FlatButton" TargetType="Button">
-            <Setter Property="Background" Value="#2A3040"/>
-            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="14,7">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#343C4E"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Акцентная кнопка -->
-        <Style x:Key="AccentButton" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="14,7">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#6D8BFB"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Флажок -->
-        <Style x:Key="FlatCheck" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5"
-                                    BorderBrush="{StaticResource LineBrush}" Background="{StaticResource InputBrush}"
-                                    VerticalAlignment="Center">
-                                <Path x:Name="Check" Data="M 4,9 L 7.5,12.5 L 14,5" Stroke="#FFFFFF" StrokeThickness="2"
-                                      Visibility="Collapsed" Stretch="None"/>
-                            </Border>
-                            <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentBrush}"/>
-                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Box" Property="BorderBrush" Value="#4A5266"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Переключатель -->
-        <Style x:Key="FlatRadio" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="GroupName" Value="CloseBehavior"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Grid Width="18" Height="18" VerticalAlignment="Center">
-                                <Ellipse x:Name="Ring" StrokeThickness="1.5" Stroke="{StaticResource LineBrush}"
-                                         Fill="{StaticResource InputBrush}"/>
-                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#FFFFFF" Visibility="Collapsed"/>
-                            </Grid>
-                            <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource AccentBrush}"/>
-                                <Setter TargetName="Dot" Property="Fill" Value="{StaticResource AccentBrush}"/>
-                                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Ring" Property="Stroke" Value="#4A5266"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Гиперссылка -->
-        <Style TargetType="Hyperlink">
-            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="TextDecorations" Value="{x:Null}"/>
-        </Style>
-
-        <!-- Надпись секции -->
-        <Style x:Key="SectionText" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
-    </Window.Resources>
+    <!-- Палитра и стили определены в App.xaml (единый источник). -->
 
     <!-- Рамка окна: скругления и мягкая тень -->
     <Border Margin="10" CornerRadius="12" Background="{StaticResource BgBrush}" BorderBrush="#262C38" BorderThickness="1">
@@ -198,32 +21,34 @@
             <DropShadowEffect BlurRadius="24" ShadowDepth="0" Color="#000000" Opacity="0.5"/>
         </Border.Effect>
 
-        <Grid MouseLeftButtonDown="OnChromeMouseDown" Background="Transparent">
+        <Grid Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Верхняя панель: название / «Назад» слева, кнопки справа -->
-            <Grid Grid.Row="0" Margin="20,14,12,0">
+            <!-- Верхняя панель: название / «Назад» слева, кнопки справа.
+                 Перетаскивание окна возможно только здесь (заголовок). -->
+            <Grid x:Name="TitleBar" Grid.Row="0" Margin="20,14,12,0" Background="Transparent"
+                  MouseLeftButtonDown="OnChromeMouseDown">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Название программы (главная страница) -->
-                <TextBlock x:Name="AppNameText" Grid.Column="0" Text="MMChecker" FontSize="14" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="AppNameText" Grid.Column="0" Text="MMChecker" Style="{StaticResource CardTitle}"
+                           VerticalAlignment="Center"/>
 
                 <!-- Кнопка «Назад» (страница настроек, на одном уровне с кнопками справа) -->
                 <Button x:Name="BackButton" Grid.Column="0" Style="{StaticResource IconButton}" HorizontalAlignment="Left"
                         Click="OnBackClicked" ToolTip="Назад" Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal">
-                        <Path Data="M 7,1 L 1,7.5 L 7,14" Stroke="#8B9096" StrokeThickness="1.8"
-                              VerticalAlignment="Center"/>
+                        <Path Data="M 7,1 L 1,7.5 L 7,14" StrokeThickness="1.8" VerticalAlignment="Center"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         <TextBlock Text="Назад" Margin="8,0,2,0" VerticalAlignment="Center" FontSize="13"
-                                   Foreground="#8B9096"/>
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </StackPanel>
                 </Button>
 
@@ -232,10 +57,12 @@
                     <Button x:Name="SettingsIconButton" Style="{StaticResource IconButton}" Click="OnSettingsClicked"
                             ToolTip="Настройки">
                         <!-- Значок «шестерёнка» из системного шрифта Segoe MDL2 Assets -->
-                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="15" Foreground="#8B9096"/>
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="15"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
-                    <Button x:Name="CloseIconButton" Style="{StaticResource IconButton}" Click="OnCloseClicked" ToolTip="Закрыть">
-                        <Path Data="M 0,0 L 12,12 M 12,0 L 0,12" Stroke="#8B9096" StrokeThickness="1.6"/>
+                    <Button x:Name="CloseIconButton" Style="{StaticResource CloseIconButton}" Click="OnCloseClicked" ToolTip="Закрыть">
+                        <Path Data="M 0,0 L 12,12 M 12,0 L 0,12" StrokeThickness="1.6"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
                 </StackPanel>
             </Grid>
@@ -256,21 +83,20 @@
                             <Grid.Effect>
                                 <DropShadowEffect x:Name="StatusGlow" BlurRadius="18" ShadowDepth="0" Color="#5B7CFA" Opacity="0"/>
                             </Grid.Effect>
-                            <Ellipse StrokeThickness="2.5" Stroke="{StaticResource LineBrush}"/>
+                            <Ellipse x:Name="StatusRing" StrokeThickness="2.5" Stroke="{StaticResource LineBrush}"/>
                             <TextBlock x:Name="GlyphWarning" Text="!" FontSize="26" FontWeight="Bold"
-                                       Foreground="#E3B341" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Margin="0,-3,0,0" Visibility="Collapsed"/>
-                            <Path x:Name="GlyphPlay" Data="M 0,0 L 15,9.5 L 0,19 Z" Fill="#3FB27F"
+                            <Path x:Name="GlyphPlay" Data="M 0,0 L 15,9.5 L 0,19 Z" Fill="{StaticResource SuccessBrush}"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="3,0,0,0"
                                   Visibility="Collapsed"/>
-                            <Rectangle x:Name="GlyphStop" Width="16" Height="16" RadiusX="3" Fill="#E06C6C"
+                            <Rectangle x:Name="GlyphStop" Width="16" Height="16" RadiusX="3" Fill="{StaticResource ErrorBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
                         </Grid>
 
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="StatusTitle" Text="Ожидание запуска игры" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextPrimaryBrush}"/>
-                            <TextBlock x:Name="StatusSubtitle" Text="" FontSize="12" Margin="0,4,0,0"
+                            <TextBlock x:Name="StatusTitle" Text="Ожидание запуска игры" Style="{StaticResource CardTitle}"/>
+                            <TextBlock x:Name="StatusSubtitle" Text="" FontSize="13" Margin="0,4,0,0"
                                        Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Grid>
@@ -280,15 +106,14 @@
                 <Border x:Name="GameRow" Background="{StaticResource CardBrush}" CornerRadius="10" Padding="18,12" Margin="0,12,0,0"
                         Visibility="Collapsed">
                     <DockPanel>
-                        <TextBlock x:Name="GameRowState" DockPanel.Dock="Right" Text="" FontSize="12" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="GameRowState" DockPanel.Dock="Right" Text="" FontSize="13" VerticalAlignment="Center"/>
                         <TextBlock x:Name="GameRowText" Text="" FontSize="13" Foreground="{StaticResource TextPrimaryBrush}"
                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                 </Border>
 
                 <!-- Состояние Telegram -->
-                <TextBlock x:Name="FooterText" Margin="4,14,4,0" FontSize="11.5" TextWrapping="Wrap"
-                           Foreground="{StaticResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="FooterText" Margin="4,14,4,0" Style="{StaticResource HintText}"/>
             </StackPanel>
 
             <!-- Страница настроек -->
@@ -305,7 +130,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center"
                                         Margin="0,0,12,0">
-                                <Ellipse x:Name="ConnDot" Width="8" Height="8" Fill="#6B7075" VerticalAlignment="Center"/>
+                                <Ellipse x:Name="ConnDot" Width="8" Height="8" Fill="{StaticResource IdleBrush}" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="ConnLabel" Text="" FontSize="13" Margin="8,0,0,0" VerticalAlignment="Center"
                                            Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -324,13 +149,12 @@
                                      HorizontalAlignment="Left"/>
                         </DockPanel>
 
-                        <TextBlock FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,12,0,0">
+                        <TextBlock FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,12,0,0">
                             <Run Text="Чтобы получить номер, откройте "/>
                             <Hyperlink Click="OnBotLinkClicked"><Run Text="@mmchecking_bot"/></Hyperlink>
                             <Run Text=" в Telegram и отправьте ему любое сообщение — бот пришлёт ваш уникальный номер подключения."/>
                         </TextBlock>
-                        <TextBlock x:Name="ResultLabel" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                        <TextBlock x:Name="ResultLabel" Style="{StaticResource HintText}" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Border>
 
@@ -363,7 +187,7 @@
                             <Button Style="{StaticResource FlatButton}" Content="GitHub" Margin="8,0,0,0"
                                     Click="OnGitHubClicked" Padding="12,6"/>
                         </StackPanel>
-                        <TextBlock x:Name="UpdateStatusText" Grid.Column="1" Text="" FontSize="11.5" Margin="12,0,0,0"
+                        <TextBlock x:Name="UpdateStatusText" Grid.Column="1" Text="" FontSize="11" Margin="12,0,0,0"
                                    VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"/>
                     </Grid>

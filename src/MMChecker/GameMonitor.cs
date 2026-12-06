@@ -16,7 +16,12 @@ namespace MMChecker;
 /// </summary>
 public class GameMonitor : IDisposable
 {
-    private static readonly TimeSpan FallbackPollInterval = TimeSpan.FromSeconds(5);
+    // Контрольный опрос: быстрый — пока нет подтверждений работы WMI-подписки,
+    // медленный (20 с) — когда события Win32_ProcessStartTrace/StopTrace приходят и подтверждают, что подписка жива.
+    private static readonly TimeSpan FastPollInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan SlowPollInterval = TimeSpan.FromSeconds(20);
+    // Если свежих WMI-событий по играм не было дольше этого окна — считаем подписку неподтверждённой и ускоряем опрос.
+    private static readonly TimeSpan WmiFreshWindow = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan MatchDebounce = TimeSpan.FromSeconds(30);
 
     private readonly List<GameEntry> _games;
@@ -31,6 +36,8 @@ public class GameMonitor : IDisposable
     private IntPtr _gameHwnd;
     private string _currentGame = "";
     private DateTime _lastMatchAt = DateTime.MinValue;
+    private DateTime _lastWmiEventAt = DateTime.MinValue;
+    private System.Windows.Threading.DispatcherTimer? _settleTimer;
 
     /// <summary>Аргумент — имя игры, процесс которой появился.</summary>
     public event Action<string>? GameStarted;
@@ -46,8 +53,17 @@ public class GameMonitor : IDisposable
         _games = games;
         _processNames = new HashSet<string>(games.Select(g => g.Process), StringComparer.OrdinalIgnoreCase);
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-        _timer = new System.Windows.Forms.Timer { Interval = (int)FallbackPollInterval.TotalMilliseconds };
+        _timer = new System.Windows.Forms.Timer { Interval = (int)FastPollInterval.TotalMilliseconds };
         _timer.Tick += (_, _) => Tick();
+
+        // Одноразовый таймер «догрузки»: окно игры создаётся не мгновенно после старта процесса —
+        // через ~300 мс делаем ещё одну проверку, чтобы поймать окно без ожидания следующего опроса.
+        _settleTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _settleTimer.Tick += (_, _) =>
+        {
+            _settleTimer.Stop();
+            Tick();
+        };
     }
 
     public void Start()
@@ -66,8 +82,8 @@ public class GameMonitor : IDisposable
 
     /// <summary>
     /// Подписывается на системные события запуска/остановки процессов.
-    /// Windows сама присылает событие при старте и завершении любого процесса;
-    /// отбор по имени игры делаем на стороне приложения.
+    /// WQL-запрос фильтруется по именам игр из games.json (WHERE ProcessName='...' OR ...),
+    /// поэтому приложение просыпается только на процессы игр, а не на каждый процесс в системе.
     /// </summary>
     private void TryStartWmiWatchers()
     {
@@ -87,7 +103,10 @@ public class GameMonitor : IDisposable
     {
         try
         {
-            var watcher = new ManagementEventWatcher(new WqlEventQuery($"SELECT * FROM {eventClass}"));
+            var query = _processNames.Count > 0
+                ? $"SELECT * FROM {eventClass} WHERE {BuildProcessNameFilter()}"
+                : $"SELECT * FROM {eventClass}";
+            var watcher = new ManagementEventWatcher(new WqlEventQuery(query));
             watcher.EventArrived += OnProcessArrived;
             return watcher;
         }
@@ -97,12 +116,40 @@ public class GameMonitor : IDisposable
         }
     }
 
+    /// <summary>
+    /// Собирает условие WQL: ProcessName='a' OR ProcessName='b'.
+    /// Одиночные кавычки в именах процессов экранируются удвоением ('') — стандартный
+    /// способ экранирования строк в WQL/WMIC. Имена процессов не содержат символов
+    /// подстановки (% _), но даже при неожиданном имени лишний фильтр лишь расширит
+    /// выборку — точную проверку имени делает OnProcessArrived.
+    /// </summary>
+    private string BuildProcessNameFilter()
+    {
+        var parts = new List<string>();
+        foreach (var name in _processNames)
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            parts.Add($"ProcessName='{name.Replace("'", "''")}'");
+        }
+        return parts.Count > 0 ? string.Join(" OR ", parts) : "ProcessName='*'";
+    }
+
     private void OnProcessArrived(object? sender, EventArrivedEventArgs e)
     {
         try
         {
             var name = e.NewEvent["ProcessName"]?.ToString();
             if (string.IsNullOrEmpty(name) || !_processNames.Contains(name)) return;
+
+            // Событие подтверждает, что WMI-подписка жива — замедляем контрольный опрос.
+            _lastWmiEventAt = DateTime.Now;
+            if (_timer.Interval != (int)SlowPollInterval.TotalMilliseconds)
+                _timer.Interval = (int)SlowPollInterval.TotalMilliseconds;
+
+            // Окно игры могло ещё не создаться к моменту события — через ~300 мс проверим ещё раз.
+            _settleTimer?.Stop();
+            _settleTimer?.Start();
+
             // Состояние меняем только в UI-потоке.
             _dispatcher.BeginInvoke(new Action(Tick));
         }
@@ -114,6 +161,15 @@ public class GameMonitor : IDisposable
 
     private void Tick()
     {
+        // Страховка: если долго не приходило ни одного WMI-события по играм,
+        // возвращаем быстрый опрос — вдруг подписка отвалилась.
+        if (_lastWmiEventAt != DateTime.MinValue
+            && (DateTime.Now - _lastWmiEventAt) > WmiFreshWindow
+            && _timer.Interval != (int)FastPollInterval.TotalMilliseconds)
+        {
+            _timer.Interval = (int)FastPollInterval.TotalMilliseconds;
+        }
+
         // Ищем любую игру из списка среди процессов.
         GameEntry? found = null;
         int foundPid = 0;
@@ -207,7 +263,11 @@ public class GameMonitor : IDisposable
         MatchFound?.Invoke(_currentGame);
     }
 
-    /// <summary>Ищет видимое окно с заголовком, принадлежащее процессу (самое большое по площади).</summary>
+    /// <summary>
+    /// Ищет видимое окно с заголовком, принадлежащее процессу (самое большое по площади).
+    /// HSHELL_FLASH приходит только для окон, зарегистрированных в панели задач; у игры
+    /// обычно одно такое окно, а при нескольких берётся самое крупное — оно и является главным.
+    /// </summary>
     private static IntPtr FindMainWindow(uint pid)
     {
         IntPtr best = IntPtr.Zero;
@@ -248,6 +308,7 @@ public class GameMonitor : IDisposable
         StopWmiWatchers();
         _startWatcher?.Dispose();
         _stopWatcher?.Dispose();
+        _settleTimer?.Stop();
         _timer.Dispose();
         Detach(fireStopped: false);
         if (_receiver != null && _receiver.Handle != IntPtr.Zero)

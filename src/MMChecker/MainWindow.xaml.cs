@@ -1,10 +1,11 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using WpfColor = System.Windows.Media.Color;
 using WpfColorConverter = System.Windows.Media.ColorConverter;
-using WpfGrid = System.Windows.Controls.Grid;
-using WpfEllipse = System.Windows.Shapes.Ellipse;
+using Application = System.Windows.Application;
+using Size = System.Windows.Size;
 
 namespace MMChecker;
 
@@ -14,12 +15,24 @@ namespace MMChecker;
 /// </summary>
 public partial class MainWindow : Window
 {
-    // Палитра (совпадает с ресурсами XAML).
-    private static readonly WpfColor Accent = (WpfColor)WpfColorConverter.ConvertFromString("#5B7CFA");
-    private static readonly WpfColor Success = (WpfColor)WpfColorConverter.ConvertFromString("#3FB27F");
-    private static readonly WpfColor Warning = (WpfColor)WpfColorConverter.ConvertFromString("#E3B341");
-    private static readonly WpfColor Error = (WpfColor)WpfColorConverter.ConvertFromString("#E06C6C");
-    private static readonly WpfColor Idle = (WpfColor)WpfColorConverter.ConvertFromString("#6B7075");
+    // Палитра читается из App.xaml — единственный источник цветов.
+    // Значения-фолбэки используются, только если ресурс не найден (не должно случиться).
+    private static readonly WpfColor Accent = ResBrushColor("AccentBrush", "#5B7CFA");
+    private static readonly WpfColor Success = ResBrushColor("SuccessBrush", "#3FB27F");
+    private static readonly WpfColor Warning = ResBrushColor("WarningBrush", "#E3B341");
+    private static readonly WpfColor Error = ResBrushColor("ErrorBrush", "#E06C6C");
+    private static readonly WpfColor Idle = ResBrushColor("IdleBrush", "#6B7075");
+    private static readonly WpfColor TextPrimary = ResBrushColor("TextPrimaryBrush", "#ECEEF0");
+    private static readonly WpfColor TextSecondary = ResBrushColor("TextSecondaryBrush", "#8B9096");
+
+    // Таймаут пользовательских сетевых операций.
+    private static readonly TimeSpan NetworkTimeout = TimeSpan.FromSeconds(15);
+
+    private static WpfColor ResBrushColor(string key, string fallback)
+    {
+        if (Application.Current?.TryFindResource(key) is SolidColorBrush brush) return brush.Color;
+        return (WpfColor)WpfColorConverter.ConvertFromString(fallback);
+    }
 
     private const string GameRunningSubtitle = "Отслеживание активно — ждём сигнал о матче.";
     private const string WaitingSubtitle = "Приложение активно. Уведомление придёт при поиске матча.";
@@ -105,18 +118,21 @@ public partial class MainWindow : Window
         if (!silent)
         {
             UpdateStatusText.Text = "Проверяю обновления…";
-            UpdateStatusText.Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#8B9096"));
+            UpdateStatusText.Foreground = new SolidColorBrush(TextSecondary);
         }
 
         UpdateInfo? info;
-        try
+        using (var cts = new CancellationTokenSource(NetworkTimeout))
         {
-            info = await UpdateChecker.GetLatestAsync();
-        }
-        catch
-        {
-            if (!silent) SetUpdateStatus("Не удалось связаться с GitHub. Проверьте подключение к интернету.", Error);
-            return;
+            try
+            {
+                info = await UpdateChecker.GetLatestAsync(cts.Token);
+            }
+            catch
+            {
+                if (!silent) SetUpdateStatus("Не удалось связаться с GitHub. Проверьте подключение к интернету.", Error);
+                return;
+            }
         }
 
         if (info == null || !UpdateChecker.IsNewer(info.Tag))
@@ -140,7 +156,7 @@ public partial class MainWindow : Window
             case UpdatePromptWindow.Choice.NeverForThisVersion:
                 _settings.SkippedUpdateTag = info.Tag;
                 SettingsStore.Save(_settings);
-                if (!silent) SetUpdateStatus("Предложения обновлений этой версии скрыты.", (WpfColor)WpfColorConverter.ConvertFromString("#8B9096"));
+                if (!silent) SetUpdateStatus("Предложения обновлений этой версии скрыты.", TextSecondary);
                 break;
         }
     }
@@ -167,8 +183,14 @@ public partial class MainWindow : Window
     private async void OnCheckUpdatesClicked(object sender, RoutedEventArgs e)
     {
         CheckUpdateButton.IsEnabled = false;
-        await CheckForUpdatesAsync(silent: false);
-        CheckUpdateButton.IsEnabled = true;
+        try
+        {
+            await CheckForUpdatesAsync(silent: false);
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+        }
     }
 
     /// <summary>Открывает главную страницу репозитория в браузере.</summary>
@@ -189,10 +211,19 @@ public partial class MainWindow : Window
 
     // ---------- навигация между страницами ----------
 
+    /// <summary>Перетаскивание окна только из области заголовка; нажатия на кнопки игнорируются.</summary>
     private void OnChromeMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed) return;
+
+        // Не начинаем перетаскивание, если нажатие пришлось на интерактивный элемент —
+        // иначе клик по кнопке может «съедаться» циклом DragMove.
+        for (var d = e.OriginalSource as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d))
+        {
+            if (d is System.Windows.Controls.Primitives.ButtonBase) return;
+        }
+
+        DragMove();
     }
 
     private void OnSettingsClicked(object sender, RoutedEventArgs e)
@@ -207,13 +238,47 @@ public partial class MainWindow : Window
         UpdateStatusForCurrentState();
     }
 
-    /// <summary>Переключение главной страницы и настроек: слева показывается название или кнопка «Назад».</summary>
+    private bool _pageAnimating;
+
+    /// <summary>
+    /// Переключение главной страницы и настроек с плавной анимацией высоты окна (~180 мс).
+    /// На странице настроек шестерёнка скрыта — возврат выполняется кнопкой «Назад».
+    /// </summary>
     private void ShowSettingsPage(bool settings)
     {
+        bool currentlySettings = SettingsPage.Visibility == Visibility.Visible;
+        if (_pageAnimating || currentlySettings == settings) return;
+        _pageAnimating = true;
+
+        // Фиксируем высоту, чтобы анимировать её вместо мгновенного SizeToContent.
+        SizeToContent = SizeToContent.Manual;
+        Height = ActualHeight > 0 ? ActualHeight : Height;
+
         MainPage.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
         SettingsPage.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
         AppNameText.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
         BackButton.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        SettingsIconButton.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+
+        // Измеряем новую желаемую высоту контента.
+        double targetHeight = Height;
+        if (Content is FrameworkElement root)
+        {
+            root.Measure(new Size(Width, double.PositiveInfinity));
+            targetHeight = Math.Max(root.DesiredSize.Height, 1);
+        }
+
+        var anim = new DoubleAnimation(Height, targetHeight, TimeSpan.FromMilliseconds(180))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+        };
+        anim.Completed += (_, _) =>
+        {
+            BeginAnimation(HeightProperty, null);
+            SizeToContent = SizeToContent.Height;
+            _pageAnimating = false;
+        };
+        BeginAnimation(HeightProperty, anim);
     }
 
     /// <summary>Открывает бота в Telegram: сначала через протокол tg://, при неудаче — веб-версия.</summary>
@@ -298,8 +363,7 @@ public partial class MainWindow : Window
         GlyphStop.Fill = brush;
 
         // Кольцо и свечение — того же цвета, что и глиф.
-        var ring = (WpfEllipse)((WpfGrid)StatusButtonHost).Children[0];
-        ring.Stroke = brush;
+        StatusRing.Stroke = brush;
         StatusGlow.Color = color;
         StatusGlow.Opacity = 0.55;
 
@@ -332,7 +396,7 @@ public partial class MainWindow : Window
     {
         StatusTitle.Text = title;
         StatusTitle.Foreground = titleColor == Idle
-            ? new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#ECEEF0"))
+            ? new SolidColorBrush(TextPrimary)
             : new SolidColorBrush(titleColor);
         StatusSubtitle.Text = subtitle;
 
@@ -442,24 +506,42 @@ public partial class MainWindow : Window
             return;
         }
 
-        var (ok, message) = await TelegramServerClient.CheckCodeAsync(_settings, code);
-        if (!ok)
+        // На время запроса блокируем кнопки и показываем состояние — иначе пользователь
+        // ждёт до двух таймаутов без обратной связи и может кликать повторно.
+        using var cts = new CancellationTokenSource(NetworkTimeout);
+        ConnectButton.IsEnabled = false;
+        TestButton.IsEnabled = false;
+        SetResult("Проверяю код на сервере…", TextSecondary);
+        try
         {
-            SetResult(message, Error);
-            return;
+            var (ok, message) = await TelegramServerClient.CheckCodeAsync(_settings, code, cts.Token);
+            if (!ok)
+            {
+                SetResult(message, Error);
+                return;
+            }
+
+            _settings.LinkedCode = code;
+            SettingsStore.Save(_settings);
+            RefreshConnectionStatus();
+            UpdateStatusForCurrentState();
+
+            SetResult("Номер подтверждён сервером. Отправляю подтверждение…", TextSecondary);
+            var (sentOk, sentMessage) = await TelegramServerClient.NotifyAsync(_settings,
+                "MMChecker: подключение установлено.\nУведомления о найденных матчах будут приходить в этот чат.", cts.Token);
+
+            if (sentOk) SetResult("Подключено. Тестовое сообщение отправлено.", Success);
+            else SetResult($"Номер принят, но сообщение не доставлено: {sentMessage}", Error);
         }
-
-        _settings.LinkedCode = code;
-        SettingsStore.Save(_settings);
-        RefreshConnectionStatus();
-        UpdateStatusForCurrentState();
-
-        SetResult("Номер подтверждён сервером. Отправляю подтверждение…", Idle);
-        var (sentOk, sentMessage) = await TelegramServerClient.NotifyAsync(_settings,
-            "MMChecker: подключение установлено.\nУведомления о найденных матчах будут приходить в этот чат.");
-
-        if (sentOk) SetResult("Подключено. Тестовое сообщение отправлено.", Success);
-        else SetResult($"Номер принят, но сообщение не доставлено: {sentMessage}", Error);
+        catch (OperationCanceledException)
+        {
+            SetResult($"Сервер не ответил за {NetworkTimeout.TotalSeconds:0} секунд. Проверьте подключение к интернету и попробуйте ещё раз.", Error);
+        }
+        finally
+        {
+            ConnectButton.IsEnabled = true;
+            TestButton.IsEnabled = true;
+        }
     }
 
     private void OnDisconnectClicked(object sender, RoutedEventArgs e)
@@ -474,11 +556,28 @@ public partial class MainWindow : Window
     private async void OnTestClicked(object sender, RoutedEventArgs e)
     {
         _notifier.Show("MMChecker", "Отправляю тестовое сообщение в Telegram…");
-        var (ok, message) = await TelegramServerClient.NotifyAsync(_settings,
-            "MMChecker: тестовое сообщение. Так будут приходить уведомления о найденных матчах.");
 
-        if (ok) _notifier.Show("Telegram", "Тестовое сообщение доставлено.", 4000);
-        else _notifier.Show("Telegram", message, 6000);
+        using var cts = new CancellationTokenSource(NetworkTimeout);
+        string originalContent = TestButton.Content as string ?? "Проверить уведомление";
+        TestButton.IsEnabled = false;
+        TestButton.Content = "Проверяю…";
+        try
+        {
+            var (ok, message) = await TelegramServerClient.NotifyAsync(_settings,
+                "MMChecker: тестовое сообщение. Так будут приходить уведомления о найденных матчах.", cts.Token);
+
+            if (ok) _notifier.Show("Telegram", "Тестовое сообщение доставлено.", 4000);
+            else _notifier.Show("Telegram", message, 6000);
+        }
+        catch (OperationCanceledException)
+        {
+            _notifier.Show("Telegram", $"Сервер не ответил за {NetworkTimeout.TotalSeconds:0} секунд. Проверьте подключение к интернету.", 6000);
+        }
+        finally
+        {
+            TestButton.IsEnabled = true;
+            TestButton.Content = originalContent;
+        }
     }
 
     private void SetResult(string text, WpfColor color)

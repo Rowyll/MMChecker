@@ -13,64 +13,22 @@
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True">
 
-    <Border Margin="10" CornerRadius="12" Background="#14161B" BorderBrush="#262C38" BorderThickness="1">
+    <!-- Палитра и стили кнопок определены в App.xaml (единый источник). -->
+
+    <Border Margin="10" CornerRadius="12" Background="{StaticResource BgBrush}" BorderBrush="#262C38" BorderThickness="1">
         <Border.Effect>
             <DropShadowEffect BlurRadius="24" ShadowDepth="0" Color="#000000" Opacity="0.5"/>
         </Border.Effect>
 
         <StackPanel Margin="22,20,22,20">
-            <TextBlock Text="Доступно обновление" FontSize="16" FontWeight="SemiBold" Foreground="#ECEEF0"/>
-            <TextBlock x:Name="VersionText" Text="" FontSize="12.5" Margin="0,8,0,0"
-                       Foreground="#8B9096" TextWrapping="Wrap"/>
+            <TextBlock Text="Доступно обновление" Style="{StaticResource DialogTitle}"/>
+            <TextBlock x:Name="VersionText" Text="" FontSize="13" Margin="0,8,0,0"
+                       Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"/>
 
             <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
-                <Button x:Name="YesButton" Click="OnYesClicked" Cursor="Hand">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="#5B7CFA" CornerRadius="8" Padding="16,7">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#6D8BFB"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <TextBlock Text="Да" FontSize="13" Foreground="#FFFFFF"/>
-                </Button>
-
-                <Button Click="OnNoClicked" Cursor="Hand" Margin="8,0,0,0">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="#2A3040" CornerRadius="8" Padding="16,7">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#343C4E"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <TextBlock Text="Нет" FontSize="13" Foreground="#ECEEF0"/>
-                </Button>
-
-                <Button Click="OnNeverClicked" Cursor="Hand" Margin="8,0,0,0">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="16,7">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#2A3040"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <TextBlock Text="Больше не предлагать" FontSize="13" Foreground="#8B9096"/>
-                </Button>
+                <Button x:Name="YesButton" Style="{StaticResource AccentButton}" Content="Да" Click="OnYesClicked"/>
+                <Button Style="{StaticResource FlatButton}" Content="Нет" Margin="8,0,0,0" Click="OnNoClicked"/>
+                <Button Style="{StaticResource GhostButton}" Content="Больше не предлагать" Margin="8,0,0,0" Click="OnNeverClicked"/>
             </StackPanel>
         </StackPanel>
     </Border>

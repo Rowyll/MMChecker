@@ -26,7 +26,9 @@ public static class UpdateChecker
     private const string Owner = "Rowyll";
     private const string Repo = "MMChecker";
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    // Единый таймаут сетевых запросов к GitHub.
+    private const int RequestTimeoutSeconds = 15;
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(RequestTimeoutSeconds) };
 
     static UpdateChecker()
     {
@@ -36,10 +38,10 @@ public static class UpdateChecker
     /// <summary>Версия текущего приложения (из атрибута Version в csproj).</summary>
     public static Version CurrentVersion => Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
 
-    /// <summary>Получает последний релиз с GitHub. Бросает исключение при ошибке сети.</summary>
-    public static async Task<UpdateInfo?> GetLatestAsync()
+    /// <summary>Получает последний релиз с GitHub. Бросает исключение при ошибке сети или таймауте.</summary>
+    public static async Task<UpdateInfo?> GetLatestAsync(CancellationToken ct = default)
     {
-        using var response = await Http.GetAsync($"https://api.github.com/repos/{Owner}/{Repo}/releases/latest");
+        using var response = await Http.GetAsync($"https://api.github.com/repos/{Owner}/{Repo}/releases/latest", ct);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"GitHub API вернул {(int)response.StatusCode}");
 

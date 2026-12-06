@@ -9,3 +9,5 @@ server/node_modules/
 server/.wrangler/
 server/.devtools/
 server/secrets.env
+.test/
+PROMPT_FOR_SESSION.md
