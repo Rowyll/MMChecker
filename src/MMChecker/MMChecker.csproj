@@ -11,9 +11,14 @@
     <AssemblyName>MMChecker</AssemblyName>
     <RootNamespace>MMChecker</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.5</Version>
+    <Version>1.0.6</Version>
     <Product>MMChecker</Product>
     <Description>Уведомления о найденных матчах в играх</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WMI-события запуска/остановки процессов (Win32_ProcessStartTrace/StopTrace) -->
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
 
 </Project>

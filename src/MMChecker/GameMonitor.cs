@@ -1,19 +1,29 @@
 using System.Diagnostics;
+using System.Management;
 using System.Text;
 
 namespace MMChecker;
 
 /// <summary>
-/// Следит за процессами игр из списка (games.json) и ловит событие HSHELL_FLASH
-/// (мигание иконки на панели задач) через shell-хук окна. Никакой инъекции
-/// в процесс игры — только стандартные Win32 API, безопасно для античитов.
+/// Следит за процессами игр из списка (games.json). Появление и исчезновение
+/// процесса игры определяет сама Windows через WMI-события
+/// (Win32_ProcessStartTrace / Win32_ProcessStopTrace) — мгновенная реакция
+/// без постоянного опроса. Медленный контрольный опрос раз в 5 секунд служит
+/// страховкой, если подписка вдруг отвалится.
+/// Событие найденного матча — HSHELL_FLASH (мигание иконки на панели задач),
+/// ловится shell-хуком окна. Никакой инъекции в процесс игры — только
+/// стандартные Win32 API, безопасно для античитов.
 /// </summary>
 public class GameMonitor : IDisposable
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan FallbackPollInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MatchDebounce = TimeSpan.FromSeconds(30);
 
     private readonly List<GameEntry> _games;
+    private readonly HashSet<string> _processNames; // имена процессов игр, без расширений
+    private readonly System.Windows.Threading.Dispatcher _dispatcher;
+    private ManagementEventWatcher? _startWatcher;
+    private ManagementEventWatcher? _stopWatcher;
     private readonly System.Windows.Forms.Timer _timer;
     private FlashReceiver? _receiver;
     private bool _hookRegistered;
@@ -34,20 +44,72 @@ public class GameMonitor : IDisposable
     public GameMonitor(List<GameEntry> games)
     {
         _games = games;
-        _timer = new System.Windows.Forms.Timer { Interval = (int)PollInterval.TotalMilliseconds };
+        _processNames = new HashSet<string>(games.Select(g => g.Process), StringComparer.OrdinalIgnoreCase);
+        _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        _timer = new System.Windows.Forms.Timer { Interval = (int)FallbackPollInterval.TotalMilliseconds };
         _timer.Tick += (_, _) => Tick();
     }
 
     public void Start()
     {
-        if (!_timer.Enabled) _timer.Start();
+        if (!_timer.Enabled) _timer.Start(); // контрольный опрос — страховка на случай сбоя WMI-подписки
+        TryStartWmiWatchers();
         Tick(); // сразу проверить, не запущена ли игра уже сейчас
     }
 
     public void Stop()
     {
         _timer.Stop();
+        StopWmiWatchers();
         Detach(fireStopped: true);
+    }
+
+    /// <summary>
+    /// Подписывается на системные события запуска/остановки процессов.
+    /// Windows сама присылает событие при старте и завершении любого процесса;
+    /// отбор по имени игры делаем на стороне приложения.
+    /// </summary>
+    private void TryStartWmiWatchers()
+    {
+        _startWatcher ??= CreateWatcher("Win32_ProcessStartTrace");
+        _stopWatcher ??= CreateWatcher("Win32_ProcessStopTrace");
+        try { _startWatcher?.Start(); } catch { /* контрольный опрос всё равно прикроет */ }
+        try { _stopWatcher?.Start(); } catch { }
+    }
+
+    private void StopWmiWatchers()
+    {
+        try { _startWatcher?.Stop(); } catch { }
+        try { _stopWatcher?.Stop(); } catch { }
+    }
+
+    private ManagementEventWatcher? CreateWatcher(string eventClass)
+    {
+        try
+        {
+            var watcher = new ManagementEventWatcher(new WqlEventQuery($"SELECT * FROM {eventClass}"));
+            watcher.EventArrived += OnProcessArrived;
+            return watcher;
+        }
+        catch
+        {
+            return null; // подписка не удалась — останется контрольный опрос
+        }
+    }
+
+    private void OnProcessArrived(object? sender, EventArrivedEventArgs e)
+    {
+        try
+        {
+            var name = e.NewEvent["ProcessName"]?.ToString();
+            if (string.IsNullOrEmpty(name) || !_processNames.Contains(name)) return;
+            // Состояние меняем только в UI-потоке.
+            _dispatcher.BeginInvoke(new Action(Tick));
+        }
+        catch
+        {
+            // ошибки WMI не должны мешать работе — страховочный опрос продолжит
+        }
     }
 
     private void Tick()
@@ -183,6 +245,9 @@ public class GameMonitor : IDisposable
 
     public void Dispose()
     {
+        StopWmiWatchers();
+        _startWatcher?.Dispose();
+        _stopWatcher?.Dispose();
         _timer.Dispose();
         Detach(fireStopped: false);
         if (_receiver != null && _receiver.Handle != IntPtr.Zero)
