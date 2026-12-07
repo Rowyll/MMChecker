@@ -1,0 +1,36 @@
+name: Release checksums
+
+# При каждом опубликованном релизе скачивает все .exe-ассеты, считает SHA256
+# и публикует SHA256SUMS.txt прямо в релиз. Клиент (UpdateChecker) требует
+# этот файл и отклоняет обновление без него (fail-closed).
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  checksums:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate SHA256SUMS.txt and upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          mkdir dl && cd dl
+          # Скачиваем все exe-ассеты релиза (без самого SHA256SUMS.txt).
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.exe' --dir . || true
+          shopt -s nullglob
+          files=(*.exe)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No .exe assets found in release $TAG — nothing to do." >&2
+            exit 0
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          echo "SHA256SUMS.txt attached to release $TAG"

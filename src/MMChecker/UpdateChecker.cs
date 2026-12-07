@@ -107,8 +107,12 @@ public static class UpdateChecker
         if (new FileInfo(newPath).Length == 0)
             throw new InvalidOperationException("Скачанный файл пуст");
 
-        // Если релиз публикует контрольные суммы — проверяем их до замены exe.
-        if (!string.IsNullOrEmpty(info.ChecksumUrl))
+        // Контрольная сумма обязательна: если в релизе нет файла SHA256SUMS,
+        // обновление отклоняается (fail-closed). Воркфлоу .github/workflows/release-checksums.yml
+        // автоматически публикует SHA256SUMS.txt в каждом релизе.
+        if (string.IsNullOrEmpty(info.ChecksumUrl))
+            throw new ChecksumMismatchException("В релизе нет файла контрольных сумм (SHA256SUMS) — обновление отклонено в целях безопасности. Попробуйте позже или установите версию вручную с GitHub.");
+
         {
             string expectedText = await Http.GetStringAsync(info.ChecksumUrl);
             var match = System.Text.RegularExpressions.Regex.Match(expectedText, "[a-fA-F0-9]{64}");

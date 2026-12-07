@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Развёртывание центрального сервера Local Game Notifier в Cloudflare Workers.
+# Развёртывание центрального сервера MMChecker в Cloudflare Workers.
 #
 # Запуск:  bash server/deploy.sh
 # При первом запуске попросит авторизоваться в Cloudflare (откроется браузер).

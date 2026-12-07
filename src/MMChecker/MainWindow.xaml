@@ -146,7 +146,7 @@
                                     Content="Отключить" Click="OnDisconnectClicked"/>
                             <Button x:Name="ConnectButton" Style="{StaticResource AccentButton}" DockPanel.Dock="Right"
                                     Content="Подключить" Margin="8,0,0,0" Click="OnConnectClicked"/>
-                            <TextBox x:Name="CodeBox" Style="{StaticResource DarkInput}" MaxLength="6" Width="140"
+                            <TextBox x:Name="CodeBox" Style="{StaticResource DarkInput}" MaxLength="12" Width="180"
                                      HorizontalAlignment="Left"/>
                         </DockPanel>
 

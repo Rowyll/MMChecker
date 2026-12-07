@@ -504,9 +504,9 @@ public partial class MainWindow : Window
     private async void OnConnectClicked(object sender, RoutedEventArgs e)
     {
         string code = CodeBox.Text.Trim().ToUpperInvariant();
-        if (code.Length != 6 || !code.All(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+        if (!TelegramServerClient.IsValidConnectionCode(code))
         {
-            SetResult("Код подключения — 6 символов: заглавные латинские буквы и цифры.", Error);
+            SetResult("Код подключения не распознан. Скопируйте его из бота целиком (12 символов).", Error);
             return;
         }
 

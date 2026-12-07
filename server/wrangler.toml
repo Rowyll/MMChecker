@@ -10,3 +10,7 @@ id = "1816ffe80d0240c7af7cdc54276ebbe1"
 # Секреты (BOT_TOKEN, WEBHOOK_SECRET, APP_SECRET) здесь НЕ хранятся.
 # deploy.sh кладёт их в server/secrets.env (не отслеживается git) и выставляет
 # как зашифрованные секреты Worker'а через `wrangler secret put`.
+
+# Cron-страховка для автоудаления уведомлений о матчах (раз в минуту).
+[triggers]
+crons = ["* * * * *"]

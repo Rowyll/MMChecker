@@ -14,10 +14,41 @@ public static class TelegramServerClient
     private const int RequestTimeoutSeconds = 15;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(RequestTimeoutSeconds) };
 
+    // Алфавит новых кодов подключения (совпадает с сервером): заглавные латинские
+    // без I/L/O и цифры без 0/1. Новый код — 12 символов (~60 бит энтропии),
+    // старый формат (6 символов [A-Z0-9]) поддерживается для совместимости.
+    private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+    /// <summary>Проверяет формат кода подключения: новый (12 символов) или унаследованный (6 символов).</summary>
+    public static bool IsValidConnectionCode(string code)
+    {
+        if (string.IsNullOrEmpty(code)) return false;
+        if (code.Length == 6)
+        {
+            foreach (var c in code)
+                if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
+            return true;
+        }
+        if (code.Length == 12)
+        {
+            foreach (var c in code)
+                if (CodeAlphabet.IndexOf(c) < 0) return false;
+            return true;
+        }
+        return false;
+    }
+
     private static string ServerUrl(AppSettings settings)
     {
         var url = !string.IsNullOrWhiteSpace(settings.ServerUrl) ? settings.ServerUrl : ServerConfig.DefaultUrl;
-        return url.TrimEnd('/');
+        url = url.TrimEnd('/');
+        // Защита от подмены: учётные данные отправляются только по HTTPS
+        // (исключение — локальная разработка на http://localhost).
+        bool isLocal = url.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase)
+                    || url.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase);
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !isLocal)
+            return string.Empty; // сервер считается ненастроенным — запросы не уходят
+        return url;
     }
 
     /// <summary>Результат проверки кода подключения на сервере.</summary>
