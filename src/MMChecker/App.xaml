@@ -1,7 +1,6 @@
 <Application x:Class="MMChecker.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <!-- Единая палитра приложения (единственный источник для XAML и кода). -->
         <SolidColorBrush x:Key="BgBrush" Color="#14161B"/>

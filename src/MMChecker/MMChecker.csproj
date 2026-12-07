@@ -11,7 +11,7 @@
     <RootNamespace>MMChecker</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.0.11</Version>
+    <Version>1.0.12</Version>
     <Product>MMChecker</Product>
     <Description>Уведомления о найденных матчах в играх</Description>
   </PropertyGroup>

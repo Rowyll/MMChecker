@@ -80,6 +80,9 @@ public partial class MainWindow : Window
             }
         };
 
+        // Escape повторяет поведение кнопки закрытия (уважает выбор «сворачивать в трей / выйти»).
+        PreviewKeyDown += OnPreviewKeyDown;
+
         // Начальное состояние элементов настроек (события Checked/Unchecked сработают и сохранят те же значения).
         AutostartCheck.IsChecked = _settings.AutostartEnabled;
         TrayRadio.IsChecked = _settings.MinimizeToTray;
@@ -621,6 +624,12 @@ public partial class MainWindow : Window
     {
         if (_settings.MinimizeToTray) Hide();
         else ExitApp();
+    }
+
+    /// <summary>Escape — то же действие, что и кнопка закрытия: свернуть в трей или выйти.</summary>
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) OnCloseClicked(sender, new RoutedEventArgs());
     }
 
     private void ShowFromTray()

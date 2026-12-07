@@ -1,5 +1,6 @@
 name = "mmchecker"
 main = "worker.js"
+workers_dev = true
 compatibility_date = "2026-12-05"
 
 # ID пространства KV будет подставлен скриптом deploy.sh при первом запуске.
@@ -14,3 +15,8 @@ id = "1816ffe80d0240c7af7cdc54276ebbe1"
 # Cron-страховка для автоудаления уведомлений о матчах (раз в минуту).
 [triggers]
 crons = ["* * * * *"]
+
+# Кастомный домен: провайдеры в РФ блокируют SNI *.workers.dev, поэтому клиент ходит на этот хост.
+[[routes]]
+pattern = "mmchecker.cm93ewxs.beer"
+custom_domain = true

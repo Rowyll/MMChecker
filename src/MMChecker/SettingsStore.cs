@@ -75,7 +75,8 @@ public static class SettingsStore
 
     private static bool IsLegacyServerUrl(string? url) =>
         !string.IsNullOrWhiteSpace(url) &&
-        url.Trim().TrimEnd('/').Equals(ServerConfig.LegacyUrl, StringComparison.OrdinalIgnoreCase);
+        (url.Trim().TrimEnd('/').Equals(ServerConfig.LegacyUrl, StringComparison.OrdinalIgnoreCase)
+        || url.Trim().TrimEnd('/').Equals(ServerConfig.WorkersDevUrl, StringComparison.OrdinalIgnoreCase));
 
     public static void Save(AppSettings settings)
     {

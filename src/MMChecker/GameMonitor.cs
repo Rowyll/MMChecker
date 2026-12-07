@@ -336,9 +336,10 @@ public class GameMonitor : IDisposable
         {
             var parameters = new System.Windows.Interop.HwndSourceParameters("MMChecker.Flash")
             {
+                ParentWindow = new IntPtr(-3), // message-only окно (HWND_MESSAGE) — как в TrayIconNative:
+                                              // не участвует в Z-order, Alt-Tab и скриншотах
                 Width = 0,
-                Height = 0,
-                WindowStyle = 0 // тест: не message-only, а обычное скрытое окно
+                Height = 0
             };
             _source = new System.Windows.Interop.HwndSource(parameters);
             _source.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
