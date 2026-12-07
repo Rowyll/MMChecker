@@ -57,10 +57,10 @@
 Требуется .NET SDK 8.0 или новее:
 
 ```bash
-dotnet publish src/MMChecker -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+dotnet publish src/MMChecker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish-release
 ```
 
-Готовый файл — `publish\MMChecker.exe` (требуется установленный .NET Runtime 8+).
+Готовый файл — `publish-release\MMChecker.exe` (~72 МБ, .NET Runtime 8 встроен внутрь — ничего доустанавливать не нужно; именно так собираются релизные сборки).
 
 ## Запуск и использование
 
