@@ -11,6 +11,8 @@ server/.devtools/
 server/secrets.env
 .test/
 PROMPT_FOR_SESSION.md
+PROMPT_FOR_ENHANCEMENT.md
+Update-fail/
 _diag/
 _flasher/
 _listener/

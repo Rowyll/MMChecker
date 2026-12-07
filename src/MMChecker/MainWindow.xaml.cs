@@ -87,6 +87,12 @@ public partial class MainWindow : Window
         AutostartCheck.IsChecked = _settings.AutostartEnabled;
         TrayRadio.IsChecked = _settings.MinimizeToTray;
         ExitRadio.IsChecked = !_settings.MinimizeToTray;
+        AutoPauseCheck.IsChecked = _settings.AutoPauseDuringGame;
+        _monitor.AutoPauseDuringGame = _settings.AutoPauseDuringGame;
+
+        // Версия в футере (B5).
+        var v = UpdateChecker.CurrentVersion;
+        VersionText.Text = $"v{v.Major}.{v.Minor}.{v.Build}";
 
         if (_settings.TrackingEnabled) _monitor.Start();
         ApplyConnectionState();
@@ -124,11 +130,11 @@ public partial class MainWindow : Window
         {
             try
             {
-                info = await UpdateChecker.GetLatestAsync(cts.Token);
+                info = await UpdateChecker.GetLatestAsync(_settings, cts.Token);
             }
             catch
             {
-                if (!silent) SetUpdateStatus("Не удалось связаться с GitHub. Проверьте подключение к интернету.", Error);
+                if (!silent) SetUpdateStatus("Не удалось связаться с GitHub и сервером обновлений. Проверьте подключение к интернету.", Error);
                 return;
             }
         }
@@ -189,6 +195,48 @@ public partial class MainWindow : Window
         finally
         {
             CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    // ---------- история событий (B3) ----------
+
+    private HistoryWindow? _historyWindow;
+
+    /// <summary>Открывает окно истории событий (одно окно; повторный клик — активация открытого).</summary>
+    private void OnHistoryOpenClicked(object sender, RoutedEventArgs e)
+    {
+        if (_historyWindow != null)
+        {
+            _historyWindow.Activate();
+            return;
+        }
+        _historyWindow = new HistoryWindow { Owner = this };
+        _historyWindow.Closed += (_, _) => _historyWindow = null;
+        _historyWindow.Show();
+    }
+
+    // ---------- настройки: поведение и данные ----------
+
+    /// <summary>Автопауза во время игры (B6): не слать уведомление, если окно игры в фокусе.</summary>
+    private void OnAutoPauseChanged(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoPauseDuringGame = AutoPauseCheck.IsChecked == true;
+        SettingsStore.Save(_settings);
+        _monitor.AutoPauseDuringGame = _settings.AutoPauseDuringGame;
+    }
+
+    /// <summary>Открывает папку данных %APPDATA%\MMChecker (B1).</summary>
+    private void OnOpenDataFolderClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MMChecker");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch
+        {
+            // не критично
         }
     }
 
@@ -451,14 +499,16 @@ public partial class MainWindow : Window
                 var (ok, message) = await TelegramServerClient.NotifyAsync(_settings,
                     $"{game} — матч найден! ({time})\nВозвращайтесь в игру.");
                 DebugLog.Write($"Notify матч: ok={ok} сообщение='{message}'");
+                EventStore.Add(game, ok, ok ? null : message);
                 if (!ok)
                 {
                     _ = Dispatcher.BeginInvoke(new Action(() => _notifier.Show("Telegram", $"Ошибка отправки: {message}", 6000)));
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 // Сеть может быть недоступна — уведомление в трей уже показано.
+                EventStore.Add(game, false, ex.Message);
             }
         });
     }

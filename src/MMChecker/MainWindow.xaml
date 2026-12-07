@@ -14,8 +14,6 @@
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True">
 
-    <!-- Палитра и стили определены в App.xaml (единый источник). -->
-
     <!-- Рамка окна: скругления и мягкая тень -->
     <Border Margin="10" CornerRadius="12" Background="{StaticResource BgBrush}" BorderBrush="#262C38" BorderThickness="1">
         <Border.Effect>
@@ -115,6 +113,15 @@
 
                 <!-- Состояние Telegram -->
                 <TextBlock x:Name="FooterText" Margin="4,14,4,0" Style="{StaticResource HintText}"/>
+
+                <!-- История событий (B3): открывается отдельным широким окном -->
+                <DockPanel Margin="4,10,4,0">
+                    <TextBlock x:Name="VersionText" DockPanel.Dock="Right" FontSize="11"
+                               Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Style="{StaticResource HintText}">
+                        <Hyperlink Click="OnHistoryOpenClicked"><Run Text="История событий"/></Hyperlink>
+                    </TextBlock>
+                </DockPanel>
             </StackPanel>
 
             <!-- Страница настроек -->
@@ -169,6 +176,11 @@
                                      Margin="0,12,0,0" Checked="OnCloseBehaviorChanged"/>
                         <RadioButton x:Name="ExitRadio" Style="{StaticResource FlatRadio}" Content="Программа закрывается полностью"
                                      Margin="0,8,0,0" Checked="OnCloseBehaviorChanged"/>
+                        <CheckBox x:Name="AutoPauseCheck" Style="{StaticResource FlatCheck}" Margin="0,12,0,0"
+                                  Content="Не отправлять уведомление, если окно игры в фокусе"
+                                  Checked="OnAutoPauseChanged" Unchecked="OnAutoPauseChanged"/>
+                        <TextBlock Text="Полезно, если вы обычно сидите в игре во время поиска матча — мигание на панели задач и так заметно." FontSize="11"
+                                   Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="2,6,0,0"/>
                     </StackPanel>
                 </Border>
 
@@ -190,6 +202,18 @@
                                    VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"/>
                     </Grid>
+                </Border>
+
+                <!-- ДАННЫЕ (B1) -->
+                <TextBlock Text="ДАННЫЕ" Style="{StaticResource SectionText}" Margin="2,18,0,8"/>
+                <Border Background="{StaticResource CardBrush}" CornerRadius="10" Padding="18,14">
+                    <DockPanel>
+                        <Button Style="{StaticResource FlatButton}" DockPanel.Dock="Left"
+                                Content="Открыть папку данных" Click="OnOpenDataFolderClicked" Padding="12,6"/>
+                        <TextBlock Text="settings.json, games.json, история событий и debug.log в %APPDATA%\MMChecker." FontSize="11"
+                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   TextWrapping="Wrap"/>
+                    </DockPanel>
                 </Border>
             </StackPanel>
         </Grid>

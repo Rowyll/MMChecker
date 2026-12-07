@@ -38,6 +38,12 @@ public static class TelegramServerClient
         return false;
     }
 
+    /// <summary>
+    /// Разрешённый URL сервера из настроек (с HTTPS-защитой). Публичная обёртка —
+    /// нужна UpdateChecker'у для фолбэка обновлений через сервер.
+    /// </summary>
+    public static string ResolveServerUrl(AppSettings? settings) => ServerUrl(settings ?? new AppSettings());
+
     private static string ServerUrl(AppSettings settings)
     {
         var url = !string.IsNullOrWhiteSpace(settings.ServerUrl) ? settings.ServerUrl : ServerConfig.DefaultUrl;

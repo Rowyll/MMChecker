@@ -19,6 +19,9 @@ public class AppSettings
 
     /// <summary>Тег версии обновления, который пользователь выбрал скрывать («больше не предлагать»).</summary>
     public string SkippedUpdateTag { get; set; } = "";
+
+    /// <summary>Не отправлять уведомление о матче, если окно игры сейчас в фокусе (по умолчанию выключено).</summary>
+    public bool AutoPauseDuringGame { get; set; } = false;
 }
 
 public static class SettingsStore

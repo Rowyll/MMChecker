@@ -11,7 +11,7 @@
     <RootNamespace>MMChecker</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.0.12</Version>
+    <Version>1.0.13</Version>
     <Product>MMChecker</Product>
     <Description>Уведомления о найденных матчах в играх</Description>
   </PropertyGroup>
@@ -22,6 +22,8 @@
     <!-- Значок приложения: Resource — для XAML (Icon="app.ico"), EmbeddedResource — для загрузки из кода в трее -->
     <Resource Include="app.ico" />
     <EmbeddedResource Include="app.ico" />
+    <!-- Каталог игр из корня репозитория — единственный источник списка; встраивается в сборку -->
+    <EmbeddedResource Include="..\..\games.json" LogicalName="mmchecker.games.json" />
   </ItemGroup>
 
 </Project>

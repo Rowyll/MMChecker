@@ -49,10 +49,27 @@ public class GameMonitor : IDisposable
     /// <summary>Игра сейчас запущена и отслеживается.</summary>
     public bool GameIsRunning => _gameHwnd != IntPtr.Zero;
 
+    /// <summary>
+    /// Автопауза (B6): если окно игры в фокусе, уведомление о матче не отправляется —
+    /// пользователь и так видит игру. По умолчанию выключено; значение приходит из настроек.
+    /// </summary>
+    public bool AutoPauseDuringGame { get; set; }
+
     public GameMonitor(List<GameEntry> games)
     {
         _games = games;
-        _processNames = new HashSet<string>(games.Select(g => g.Process), StringComparer.OrdinalIgnoreCase);
+        // Имена процессов в двух формах: без расширения (для Process.GetProcessesByName в Tick)
+        // и с .exe (именно такой ProcessName приходит в событиях Win32_ProcessStartTrace/StopTrace
+        // и используется WQL-фильтром) — иначе WMI-события мгновенной реакции отбрасывались бы.
+        _processNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var game in games)
+        {
+            if (string.IsNullOrWhiteSpace(game.Process)) continue;
+            var process = game.Process.Trim();
+            if (process.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) process = process[..^4];
+            _processNames.Add(process);
+            _processNames.Add(process + ".exe");
+        }
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         _timer = new System.Windows.Threading.DispatcherTimer { Interval = FastPollInterval };
         _timer.Tick += (_, _) => Tick();
@@ -261,6 +278,14 @@ public class GameMonitor : IDisposable
         NativeMethods.GetWindowThreadProcessId(flashingHwnd, out uint pid);
         DebugLog.Write($"HSHELL_FLASH: hwnd={flashingHwnd} pid={pid} игра_pid={_gamePid}");
         if (pid != _gamePid) return;
+
+        // Автопауза (B6): если окно игры сейчас в фокусе — пользователь уже в игре,
+        // уведомление не нужно. Проверка до дедупликации, чтобы не «съедать» интервал.
+        if (AutoPauseDuringGame && NativeMethods.GetForegroundWindow() == flashingHwnd)
+        {
+            DebugLog.Write("B6: окно игры в фокусе — уведомление о матче пропущено");
+            return;
+        }
 
         // Игра может мигать иконкой несколько раз подряд (FLASHW_TIMERNOFG) —
         // дедуплицируем уведомления в разумном интервале.

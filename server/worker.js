@@ -5,6 +5,8 @@
  *   POST /webhook          — вебхук Telegram Bot API (выдаёт коды подключения).
  *   GET  /status?code=N    — проверка кода приложением (заголовок X-App-Secret).
  *   POST /notify           — отправка уведомления пользователю по коду (заголовок X-App-Secret).
+ *   GET  /update/latest    — прокси релизов GitHub (без VPN из РФ api.github.com недоступен).
+ *   GET  /update/download/:name — стриминг ассета релиза через воркер.
  *
  * Хранение: Cloudflare KV, ключи "code:<номер>" -> chat_id и "chat:<chat_id>" -> номер.
  */
@@ -69,6 +71,8 @@ function makeRateLimiter(maxPerMinute) {
 const ipStatusLimiter = makeRateLimiter(60);   // /status: 60 запросов/мин на IP
 const ipNotifyLimiter = makeRateLimiter(20);   // /notify: 20 запросов/мин на IP
 const chatNotifyLimiter = makeRateLimiter(30); // /notify: 30 уведомлений/мин на один чат
+const ipUpdateLatestLimiter = makeRateLimiter(30);  // /update/latest: 30 запросов/мин на IP
+const ipUpdateDownloadLimiter = makeRateLimiter(10); // /update/download: 10 запросов/мин на IP
 
 function clientIp(request) {
   return request.headers.get('CF-Connecting-IP') || 'unknown';
@@ -230,13 +234,19 @@ async function processMessage(message, env) {
 
   if (lower === '/unlink' || lower === '/stop' || lower === '/отключить') {
     await removeLink(env, chatId);
-    await sendOrEditControl(env, chatId);
-    return;
+  } else {
+    // Любое сообщение — выдаём код при необходимости.
+    await ensureCode(env, chatId);
   }
-
-  // Любое сообщение — выдаём код при необходимости и показываем панель управления.
-  await ensureCode(env, chatId);
   await sendOrEditControl(env, chatId);
+
+  // Удаляем сообщение пользователя (например, /start) — в чате остаётся
+  // только панель бота с кнопками и временные уведомления о матчах.
+  if (message.message_id) {
+    try {
+      await tgCall(env.BOT_TOKEN, 'deleteMessage', { chat_id: Number(chatId), message_id: message.message_id });
+    } catch { /* не критично: сообщение может быть уже удалено */ }
+  }
 }
 
 async function handleStatus(request, url, env) {
@@ -328,6 +338,79 @@ async function handleNotify(request, env, ctx) {
   return json({ ok: true });
 }
 
+// ── Прокси обновлений ────────────────────────────────────────────────────────
+// Провайдеры РФ без VPN блокируют api.github.com / objects.githubusercontent.com,
+// поэтому клиент умеет ходит за информацией о релизах через этот воркер.
+// Метаданные последнего релиза кэшируются в памяти изолята на 5 минут;
+// сам exe (72 МБ) стримится транзитом, без буферизации целиком.
+
+const GITHUB_LATEST_URL = 'https://api.github.com/repos/Rowyll/MMChecker/releases/latest';
+const LATEST_CACHE_TTL_MS = 5 * 60_000;
+let latestReleaseCache = null; // { json, expiresAt }
+
+async function getLatestRelease() {
+  if (latestReleaseCache && Date.now() < latestReleaseCache.expiresAt) return latestReleaseCache.json;
+  const res = await fetch(GITHUB_LATEST_URL, {
+    headers: { 'User-Agent': 'MMChecker-Updater', 'Accept': 'application/vnd.github+json' },
+  });
+  if (!res.ok) throw new Error('github ' + res.status);
+  const json = await res.json();
+  latestReleaseCache = { json, expiresAt: Date.now() + LATEST_CACHE_TTL_MS };
+  return json;
+}
+
+// Клиенту отдаём только имя тега и ссылки на ассеты, перепривязанные к воркеру.
+async function handleUpdateLatest(request) {
+  if (ipUpdateLatestLimiter(clientIp(request))) return json({ ok: false, error: 'rate_limited' }, 429);
+  try {
+    const rel = await getLatestRelease();
+    const origin = new URL(request.url).origin;
+    const assets = (rel.assets || []).map((a) => ({
+      name: a.name,
+      url: `${origin}/update/download/${encodeURIComponent(a.name)}`,
+    }));
+    return json({ ok: true, tag: rel.tag_name || '', assets });
+  } catch {
+    // GitHub недоступен и с сервера — честный 502, клиент покажет ошибку.
+    return json({ ok: false, error: 'github_unreachable' }, 502);
+  }
+}
+
+async function handleUpdateDownload(request, url) {
+  if (ipUpdateDownloadLimiter(clientIp(request))) return json({ ok: false, error: 'rate_limited' }, 429);
+
+  let name;
+  try {
+    name = decodeURIComponent(url.pathname.slice('/update/download/'.length));
+  } catch {
+    return new Response('Bad Request', { status: 400 });
+  }
+  // Имя ассета — только «безопасные» символы; всё остальное отклоняем.
+  if (!name || !/^[\w.+-]+$/.test(name)) return new Response('Bad Request', { status: 400 });
+
+  try {
+    const rel = await getLatestRelease();
+    const asset = (rel.assets || []).find((a) => a.name === name);
+    if (!asset) return new Response('Not Found', { status: 404 });
+
+    // Стримим с GitHub прямо в ответ — тело не буферизуется целиком.
+    const upstream = await fetch(asset.browser_download_url, {
+      headers: { 'User-Agent': 'MMChecker-Updater' },
+    });
+    if (!upstream.ok) return new Response('Upstream error', { status: 502 });
+
+    const headers = new Headers({
+      'Content-Type': upstream.headers.get('Content-Type') || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=300',
+    });
+    const len = upstream.headers.get('Content-Length');
+    if (len) headers.set('Content-Length', len);
+    return new Response(upstream.body, { status: 200, headers });
+  } catch {
+    return new Response('Bad Gateway', { status: 502 });
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -340,6 +423,12 @@ export default {
     }
     if (url.pathname === '/notify' && request.method === 'POST') {
       return handleNotify(request, env, ctx);
+    }
+    if (url.pathname === '/update/latest' && request.method === 'GET') {
+      return handleUpdateLatest(request);
+    }
+    if (url.pathname.startsWith('/update/download/') && request.method === 'GET') {
+      return handleUpdateDownload(request, url);
     }
 
     return new Response('MMChecker relay is running.', { status: 200 });

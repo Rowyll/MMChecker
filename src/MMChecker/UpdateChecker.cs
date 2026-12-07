@@ -30,29 +30,103 @@ public static class UpdateChecker
     private const int RequestTimeoutSeconds = 15;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(RequestTimeoutSeconds) };
 
+    // Таймаут прямой попытки достучаться до GitHub перед фолбэком на сервер обновлений.
+    // Короче общего NetworkTimeout пользователя, чтобы фолбэк успел отработать.
+    private const int DirectAttemptTimeoutSeconds = 8;
+
+    // Отдельный клиент для скачивания большого exe (72 МБ) через прокси: без жёсткого
+    // таймаута HttpClient — длительность загрузки ограничена внешним CTS в DownloadAndApplyAsync.
+    private static readonly HttpClient DownloadHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+
     static UpdateChecker()
     {
         Http.DefaultRequestHeaders.UserAgent.ParseAdd("MMChecker-Updater");
+        DownloadHttp.DefaultRequestHeaders.UserAgent.ParseAdd("MMChecker-Updater");
     }
 
     /// <summary>Версия текущего приложения (из атрибута Version в csproj).</summary>
     public static Version CurrentVersion => Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
 
-    /// <summary>Получает последний релиз с GitHub. Бросает исключение при ошибке сети или таймауте.</summary>
-    public static async Task<UpdateInfo?> GetLatestAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Получает последний релиз. Сначала — напрямую с GitHub; при сетевой ошибке или таймауте
+    /// (провайдеры РФ без VPN блокируют api.github.com) — через центральный сервер ({ServerUrl}/update/latest),
+    /// который проксирует метаданные релиза и скачивание ассетов. Бросает исключение, если недоступны оба источника.
+    /// </summary>
+    public static async Task<UpdateInfo?> GetLatestAsync(AppSettings? settings = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        try
+        {
+            // Прямой запрос к GitHub — со своим коротким таймаутом, независимым от пользовательского,
+            // чтобы фолбэк на сервер успел отработать даже при «висящем» соединении.
+            using var directCts = new CancellationTokenSource(TimeSpan.FromSeconds(DirectAttemptTimeoutSeconds));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, directCts.Token);
+            return await GetLatestFromGitHubAsync(linked.Token);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            DebugLog.Write($"Update: прямой запрос к GitHub не удался ({ex.GetType().Name}: {ex.Message}) — иду через сервер обновлений");
+        }
+
+        var serverUrl = TelegramServerClient.ResolveServerUrl(settings ?? new AppSettings());
+        if (serverUrl.Length == 0)
+            throw new HttpRequestException("GitHub недоступен, а сервер обновлений не настроен");
+
+        return await GetLatestViaServerAsync(serverUrl, ct);
+    }
+
+    /// <summary>Получает последний релиз напрямую с GitHub API.</summary>
+    private static async Task<UpdateInfo?> GetLatestFromGitHubAsync(CancellationToken ct)
     {
         using var response = await Http.GetAsync($"https://api.github.com/repos/{Owner}/{Repo}/releases/latest", ct);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"GitHub API вернул {(int)response.StatusCode}");
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return ParseRelease(doc.RootElement, "browser_download_url");
+    }
+
+    /// <summary>
+    /// Получает последний релиз через центральный сервер (GET {serverUrl}/update/latest).
+    /// Сервер отдаёт { ok, tag, assets: [{ name, url }] }, где url уже указывает на прокси воркера.
+    /// </summary>
+    private static async Task<UpdateInfo?> GetLatestViaServerAsync(string serverUrl, CancellationToken ct)
+    {
+        using var response = await Http.GetAsync($"{serverUrl}/update/latest", ct);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException($"Сервер обновлений вернул {(int)response.StatusCode}");
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = doc.RootElement;
+        bool ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
+        if (!ok) throw new HttpRequestException("Сервер обновлений вернул ошибку");
+
+        // Формат сервера: { tag, assets: [{ name, url }] } — URLs уже указывают на прокси воркера.
+        string tag = root.TryGetProperty("tag", out var tagEl) ? tagEl.GetString() ?? "" : "";
+        if (tag.Length == 0) return null;
+
+        var (exeUrl, checksumUrl) = PickAssets(root, "url");
+        return new UpdateInfo(tag, exeUrl ?? "", checksumUrl ?? "");
+    }
+
+    /// <summary>Разбирает ответ GitHub API в UpdateInfo.</summary>
+    private static UpdateInfo? ParseRelease(JsonElement root, string urlPropertyName)
+    {
         string tag = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() ?? "" : "";
         if (tag.Length == 0) return null;
 
-        // Ищем ассет с exe — берём первый standalone-файл, подходящий по имени.
-        // Если в релизе есть файл контрольных сумм (имя содержит "sha256"),
-        // запоминаем его URL и проверяем скачанный exe перед установкой.
+        var (exeUrl, checksumUrl) = PickAssets(root, urlPropertyName);
+        return new UpdateInfo(tag, exeUrl ?? "", checksumUrl ?? "");
+    }
+
+    /// <summary>
+    /// Ищем ассет с exe — берём первый standalone-файл, подходящий по имени.
+    /// Если в релизе есть файл контрольных сумм (имя содержит "sha256"),
+    /// запоминаем его URL и проверяем скачанный exe перед установкой (fail-closed).
+    /// </summary>
+    private static (string? ExeUrl, string? ChecksumUrl) PickAssets(JsonElement root, string urlPropertyName)
+    {
         string? exeUrl = null;
         string? checksumUrl = null;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
@@ -60,7 +134,7 @@ public static class UpdateChecker
             foreach (var asset in assets.EnumerateArray())
             {
                 var name = asset.TryGetProperty("name", out var nameEl) ? nameEl.GetString() ?? "" : "";
-                string? url = asset.TryGetProperty("browser_download_url", out var urlEl) ? urlEl.GetString() : null;
+                string? url = asset.TryGetProperty(urlPropertyName, out var urlEl) ? urlEl.GetString() : null;
                 if (exeUrl == null && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
                     exeUrl = url;
@@ -71,8 +145,7 @@ public static class UpdateChecker
                 }
             }
         }
-
-        return new UpdateInfo(tag, exeUrl ?? "", checksumUrl ?? "");
+        return (exeUrl, checksumUrl);
     }
 
     /// <summary>Сравнение тега релиза («v1.2.0») с текущей версией приложения.</summary>
@@ -97,11 +170,14 @@ public static class UpdateChecker
         Directory.CreateDirectory(tempDir);
         string newPath = Path.Combine(tempDir, "MMChecker.exe");
 
-        using (var response = await Http.GetAsync(info.ExeUrl, HttpCompletionOption.ResponseHeadersRead))
+        // Скачивание большого файла: без таймаута HttpClient, вместо него внешний CTS (5 минут).
+        // URL может указывать как на GitHub, так и на прокси воркера — логика не зависит от источника.
+        using var downloadCts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        using (var response = await DownloadHttp.GetAsync(info.ExeUrl, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token))
         {
             response.EnsureSuccessStatusCode();
             await using var fs = File.Create(newPath);
-            await response.Content.CopyToAsync(fs);
+            await response.Content.CopyToAsync(fs, downloadCts.Token);
         }
 
         if (new FileInfo(newPath).Length == 0)
