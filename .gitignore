@@ -5,7 +5,13 @@ publish-standalone/
 publish-release/
 *.user
 .vs/
+rust/mmchecker/target/
+rust/mmchecker/frontend/node_modules/
+rust/mmchecker/frontend/dist/
 server/node_modules/
+.agents/
+.claude/
+skills-lock.json
 server/.wrangler/
 server/.devtools/
 server/secrets.env

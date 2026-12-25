@@ -1,0 +1,45 @@
+[package]
+name = "mmchecker"
+# Полный semver обязателен: cargo 1.100 не принимает частичные версии
+# («1.1») в манифесте — нормализуется до 1.1.0; UI показывает краткую форму.
+version = "1.1.0"
+edition = "2021"
+description = "MMChecker — детектор матчей: следит за запуском игр и шлёт уведомления в Telegram"
+build = "build.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Tauri v2: окно + webview + команды. Свой Win32-трей (tray.rs) вместо
+# tauri-трея, поэтому фича tray-icon не нужна.
+# custom-protocol: без него tauri-build считает любую сборку dev-версией
+# (cargo:dev=true) — release-exe грузил devUrl вместо встроенного dist.
+tauri = { version = "2", features = ["custom-protocol"] }
+# Настоящий Mica/Acrylic через DWM (окно без рамки, decorations:false).
+window-vibrancy = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+ureq = { version = "3", features = ["json"] }
+sha2 = "0.10"
+winreg = "0.5"
+wmi = "0.18"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    # chrome.rs: скруглённый region окна (CreateRoundRectRgn/SetWindowRgn)
+    # и DPI окна (GetDpiForWindow) для масштаба радиуса.
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_HiDpi",
+] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

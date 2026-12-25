@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MMChecker</title>
+    <script>
+      // Модальность ввода по умолчанию — pointer (кольцо фокуса гасится,
+      // пока пользователь не трогал клавиатуру; см. App.tsx + index.css).
+      document.documentElement.dataset.input = "pointer";
+      // Тема до первого кадра: читаем сохранённый режим и выставляем
+      // data-theme, чтобы не мигало (дубль логики — lib/theme.tsx).
+      try {
+        var m = localStorage.getItem("mmchecker.theme");
+        var dark =
+          m === "dark" ||
+          (m !== "light" &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      } catch (e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
