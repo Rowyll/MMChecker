@@ -30,6 +30,8 @@ export interface AppStateDto {
   result_kind: "secondary" | "idle" | "success" | "error";
   /** Подсказка «Неверный код» (порт conn_override). */
   connection_note: string | null;
+  /** Сервер недоступен: отслеживание на паузе до восстановления связи. */
+  connection_lost: boolean;
   update_status: string | null;
   /** Семантика цвета update_status (порт цветов set_update_status). */
   update_kind: "secondary" | "idle" | "success" | "error";

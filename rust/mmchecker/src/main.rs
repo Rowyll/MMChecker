@@ -160,6 +160,7 @@ fn main() {
             state::app_state,
             state::connect,
             state::disconnect,
+            state::check_connection,
             state::send_test,
             state::set_tracking,
             state::set_setting,
@@ -175,6 +176,8 @@ fn main() {
             state::debug_force_update,
             #[cfg(debug_assertions)]
             state::debug_force_game,
+            #[cfg(debug_assertions)]
+            state::debug_force_connection,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

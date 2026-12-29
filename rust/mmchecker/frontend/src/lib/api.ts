@@ -6,6 +6,8 @@ export interface BackendApi {
   appState(): Promise<AppStateDto>;
   connect(code: string): Promise<AppStateDto>;
   disconnect(): Promise<AppStateDto>;
+  /** Ручная проверка связи с сервером (клик по «Нет соединения»). */
+  checkConnection(): Promise<AppStateDto>;
   sendTest(): Promise<AppStateDto>;
   setTracking(on: boolean): Promise<AppStateDto>;
   setSetting(patch: Record<string, unknown>): Promise<AppStateDto>;
@@ -29,6 +31,7 @@ export const api: BackendApi = {
   appState: () => invoke<AppStateDto>("app_state"),
   connect: (code) => invoke<AppStateDto>("connect", { code }),
   disconnect: () => invoke<AppStateDto>("disconnect"),
+  checkConnection: () => invoke<AppStateDto>("check_connection"),
   sendTest: () => invoke<AppStateDto>("send_test"),
   setTracking: (on) => invoke<AppStateDto>("set_tracking", { on }),
   setSetting: (patch) => invoke<AppStateDto>("set_setting", { patch }),

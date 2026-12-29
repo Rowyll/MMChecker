@@ -5,9 +5,10 @@
 /// 108 px — hero-присутствие в компактном окне). Клик = кнопка статуса.
 ///
 /// Состояние (ортб_state, WPF UpdateStatusButton):
-///   не привязан            → warning, «!» (Бот не настроен)
-///   привязан + трекинг вкл → error, стоп («нажмите, чтобы остановить»)
-///   привязан + трекинг выкл→ success, пуск («нажмите, чтобы включить»)
+///   не привязан              → warning, «!» (Бот не настроен)
+///   привязан + нет связи     → warning, «!» (нажмите, чтобы проверить связь)
+///   привязан + трекинг вкл   → error, стоп («нажмите, чтобы остановить»)
+///   привязан + трекинг выкл  → success, пуск («нажмите, чтобы включить»)
 
 import { motion, useReducedMotion } from "framer-motion";
 import { CircleAlert } from "lucide-react";
@@ -21,9 +22,20 @@ export interface OrbState {
 }
 
 /** Чистая функция состояния орба — порт orb_state(). */
-export function orbState(linked: boolean, tracking: boolean): OrbState {
+export function orbState(
+  linked: boolean,
+  tracking: boolean,
+  connectionLost: boolean,
+): OrbState {
   if (!linked) {
     return { color: "warning", glyph: "warning", tooltip: "Бот не настроен" };
+  }
+  if (connectionLost) {
+    return {
+      color: "warning",
+      glyph: "warning",
+      tooltip: "Нет соединения — нажмите, чтобы проверить связь",
+    };
   }
   if (tracking) {
     return {

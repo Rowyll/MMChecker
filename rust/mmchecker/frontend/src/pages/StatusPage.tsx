@@ -1,6 +1,7 @@
 /// Страница «Статус» — порт draw_main_page / MainPage:
 /// карточка статуса (орб 108 + заголовок + подзаголовок), клик по карточке =
-/// on_status_button (не привязан → Настройки; иначе вкл/выкл отслеживания),
+/// on_status_button (не привязан → Настройки; потеря связи → ручная проверка;
+/// иначе вкл/выкл отслеживания),
 /// единый плотный блок под карточкой (строка игры + Telegram + ссылка
 /// «История событий»). Имя приложения и версия на странице не дублируются
 /// (имя — только в тайтбаре, версия — только в футере drawer).
@@ -25,11 +26,15 @@ export function StatusPage({
   const reduced = useReducedMotion();
   const linked = state.linked_code.trim().length > 0;
 
-  // Порт on_status_button: без подключения — открыть настройки,
-  // иначе переключить отслеживание.
+  // Порт on_status_button: без подключения — открыть настройки; потеря
+  // связи — ручная проверка сервера; иначе переключить отслеживание.
   const onStatusButton = () => {
     if (!linked) {
       onTab("settings");
+      return;
+    }
+    if (state.connection_lost) {
+      void api.checkConnection().then(onState);
       return;
     }
     void api.setTracking(!state.tracking_enabled).then(onState);
@@ -43,7 +48,7 @@ export function StatusPage({
         ? "text-accent-text"
         : "text-text";
 
-  const orb = orbState(linked, state.tracking_enabled);
+  const orb = orbState(linked, state.tracking_enabled, state.connection_lost);
 
   return (
     // my-auto внутри flex-скролл-контейнера страницы (App.tsx): центрирование

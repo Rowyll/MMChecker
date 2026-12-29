@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     autostart,
@@ -40,10 +40,11 @@ const PAUSED_SUBTITLE: &str =
 
 /// Через это время статус «Матч найден» возвращается к «Игра запущена».
 const MATCH_REVERT: Duration = Duration::from_secs(90);
-/// Периодическая тихая проверка привязки кода на сервере.
-const LINK_CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Интервал опроса дренажного потока (каналы + таймеры).
 const DRAIN_TICK: Duration = Duration::from_millis(250);
+/// Интервал автоматических повторов link-check, пока сервер недоступен
+/// (LinkCheck::Unreachable → «Нет соединения»); сбрасывается на Linked/NotLinked.
+const CONNECTION_RETRY_EVERY: Duration = Duration::from_secs(60);
 
 // ---------- Семантики состояний ----------
 
@@ -190,6 +191,8 @@ pub struct AppStateDto {
     pub result_kind: &'static str,
     /// Подсказка «Неверный код» (порт conn_override).
     pub connection_note: Option<String>,
+    /// Сервер недоступен: отслеживание на паузе до восстановления связи.
+    pub connection_lost: bool,
     pub update_status: Option<String>,
     /// Семантика цвета update_status (порт цветов set_update_status).
     pub update_kind: &'static str,
@@ -237,6 +240,7 @@ fn snapshot(c: &Core) -> AppStateDto {
         result_text: c.result_text.clone(),
         result_kind: c.result_kind.as_str(),
         connection_note: c.conn_note.clone(),
+        connection_lost: c.connection_lost,
         update_status: c.update_status.clone(),
         update_kind: c.update_kind.as_str(),
         update_available: c
@@ -252,6 +256,24 @@ fn snapshot(c: &Core) -> AppStateDto {
 /// событие `status` убрано — дублировало поле state.status).
 fn emit_state(app: &AppHandle, c: &Core) {
     let _ = app.emit("state", snapshot(c));
+}
+
+/// Выводит окно на передний план (unminimize + show + фокус, НЕ topmost) и
+/// мигает кнопкой таскбара — сигнал «потеря соединения».
+///
+/// Вызывается из дренажного потока: unminimize/show/set_focus — асинхронные
+/// сообщения event loop (безопасны с любого потока), hwnd() — блокирующий
+/// round-trip к главному потоку того же класса, что и eval внутри emit_state
+/// (дренаж уже делает это под мьютексом).
+fn surface_and_flash(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        if let Ok(hwnd) = win.hwnd() {
+            crate::native::flash_window(hwnd.0 as isize, 10);
+        }
+    }
 }
 
 // ---------- Общее состояние ----------
@@ -278,6 +300,10 @@ pub struct Core {
     pub result_kind: ResultKind,
     /// Подсказка «Неверный код» (порт conn_override).
     pub conn_note: Option<String>,
+    /// Сервер недоступен (LinkCheck::Unreachable): отслеживание на паузе,
+    /// ретраи link-check каждые CONNECTION_RETRY_EVERY. Сбрасывается на
+    /// восстановлении связи (Linked), отвязке кода (NotLinked) и «Отключить».
+    pub connection_lost: bool,
     /// Предложение установить обновление (порт update_prompt).
     pub update_info: Option<UpdateInfo>,
     pub update_prompt_silent: bool,
@@ -292,7 +318,8 @@ pub struct Core {
 
     // Таймеры.
     revert_at: Option<Instant>,
-    last_link_check: Instant,
+    /// Ближайшая автоматическая проверка связи, пока connection_lost.
+    retry_at: Option<Instant>,
 }
 
 impl Core {
@@ -312,7 +339,7 @@ impl Core {
 
         let (task_tx, task_rx) = mpsc::channel();
         let mut monitor =
-            Monitor::spawn(games, app.clone(), message_hwnd, effective_tracking(&settings));
+            Monitor::spawn(games, app.clone(), message_hwnd, effective_tracking(&settings, false));
         // Автопауза (B6): флаг живёт в потоке монитора — синхронизируем при старте.
         monitor.set_auto_pause(settings.auto_pause_during_game);
         // Receiver забираем из Monitor до перемещения самого Monitor в Core.
@@ -348,6 +375,7 @@ impl Core {
             result_text: String::new(),
             result_kind: ResultKind::Secondary,
             conn_note: None,
+            connection_lost: false,
             update_info: None,
             update_prompt_silent: false,
             install_error: None,
@@ -356,7 +384,7 @@ impl Core {
             exit_requested: false,
             task_tx: task_tx.clone(),
             revert_at: None,
-            last_link_check: Instant::now(),
+            retry_at: None,
         };
 
         // Тултип трея синхронизирован с начальным статусом: без этого вызова
@@ -373,7 +401,8 @@ impl Core {
     }
 
     /// Порт UpdateStatusForCurrentState: заголовок/подзаголовок статуса.
-    /// Приоритет: ручной выбор («выключено») → пауза без кода → игра/ожидание.
+    /// Приоритет: ручной выбор («выключено») → пауза без кода → потеря
+    /// соединения → игра/ожидание.
     pub fn update_status_for_state(&mut self) {
         if !self.settings.tracking_enabled {
             self.set_status(
@@ -383,6 +412,12 @@ impl Core {
             );
         } else if self.settings.linked_code.trim().is_empty() {
             self.set_status(StatusKind::Idle, PAUSED_TITLE, PAUSED_SUBTITLE);
+        } else if self.connection_lost {
+            self.set_status(
+                StatusKind::Idle,
+                "Нет соединения",
+                "Сервер недоступен — отслеживание остановлено. Возобновим автоматически, когда связь вернётся.",
+            );
         } else if !self.current_game.is_empty() {
             self.set_status(
                 StatusKind::Accent,
@@ -395,11 +430,12 @@ impl Core {
     }
 
     /// Применяет effective-отслеживание к монитору: пауза, пока код пуст
-    /// (свежая установка / отвязка в боте / «Отключить»), авто-резюме при
-    /// непустом коде. При паузе отвязываем запущенную игру — статус паузы
+    /// (свежая установка / отвязка в боте / «Отключить») или сервер недоступен
+    /// (потеря соединения), авто-резюме при непустом коде и живой связи.
+    /// При паузе отвязываем запущенную игру — статус паузы
     /// не должен сосуществовать с «X запущена».
     fn apply_tracking(&mut self) {
-        let enabled = effective_tracking(&self.settings);
+        let enabled = effective_tracking(&self.settings, self.connection_lost);
         self.monitor.set_enabled(enabled);
         if !enabled {
             self.revert_at = None;
@@ -437,6 +473,9 @@ impl Core {
     }
 
     /// Тихая проверка привязки кода на сервере (порт spawn_link_check).
+    /// Вызывается при старте, после connect/disconnect, при запуске игры,
+    /// при неудачной отправке уведомления, по таймеру ретраев (потеря связи)
+    /// и вручную (команда check_connection).
     pub fn spawn_link_check(&self) {
         if self.settings.linked_code.trim().is_empty() {
             return;
@@ -491,18 +530,21 @@ fn base_status(settings: &AppSettings) -> StatusInfo {
 }
 
 /// Effective-отслеживание: пользовательский toggle И непустой код
-/// подключения. Пустой код (свежая установка, отвязка в боте, «Отключить»)
-/// — пауза; успешный reconnect включает монитор обратно, ручной выбор
-/// tracking_enabled при этом не меняется.
-fn effective_tracking(settings: &AppSettings) -> bool {
-    settings.tracking_enabled && !settings.linked_code.trim().is_empty()
+/// подключения И живая связь с сервером. Пустой код (свежая установка,
+/// отвязка в боте, «Отключить») — пауза; потеря соединения (Unreachable) —
+/// тоже пауза с авто-ретраями link-check; успешный reconnect включает монитор
+/// обратно, ручной выбор tracking_enabled при этом не меняется.
+fn effective_tracking(settings: &AppSettings, connection_lost: bool) -> bool {
+    settings.tracking_enabled
+        && !settings.linked_code.trim().is_empty()
+        && !connection_lost
 }
 
 // ---------- Дренажный поток ----------
 
 /// Запускает поток-дренаж: события монитора и ответы сетевых задач обрабатывают
 /// состояние и рассылают события во фронт; там же живут таймеры (возврат статуса
-/// после матча, периодическая link-check). Порт tick_state из app.rs.
+/// после матча). Порт tick_state из app.rs.
 pub fn spawn_drain(
     app: AppHandle,
     core: SharedCore,
@@ -530,6 +572,10 @@ fn drain_loop(
                         // наступила пауза/ручной off, приоритет у них.
                         c.update_status_for_state();
                         emit_state(&app, &c);
+                        // Проверка привязки — при каждом обнаружении запуска игры
+                        // (переход «Ожидание запуска игры» → «X запущена»); при
+                        // пустом коде spawn_link_check — no-op (пауза).
+                        c.spawn_link_check();
                     }
                     MonitorEvent::GameStopped => {
                         let mut c = core.lock().unwrap();
@@ -584,21 +630,54 @@ fn drain_loop(
                     let _ = app.emit("link-check", serde_json::json!({ "state": state }));
 
                     let mut c = core.lock().unwrap();
-                    // Тихая проверка: код отвязали в боте — сбрасываем подключение
-                    // и ставим отслеживание на паузу (Unreachable не паузит:
-                    // сетевой сбой — мониторинг живёт).
-                    if check == server::LinkCheck::NotLinked && !c.settings.linked_code.is_empty()
-                    {
-                        c.settings.linked_code.clear();
-                        settings::save(&c.settings);
-                        c.conn_note = Some("Неверный код".to_owned());
-                        c.apply_tracking();
-                        c.tray.balloon(
-                            "MMChecker",
-                            "Код был отвязан в боте. Подключение сброшено — введите новый код, чтобы снова получать уведомления.",
-                            8000,
-                        );
-                        emit_state(&app, &c);
+                    match check {
+                        // Код привязан: если была потеря связи — снимаем флаг,
+                        // авто-резюме отслеживания и балун «связь вернулась».
+                        server::LinkCheck::Linked => {
+                            if c.connection_lost {
+                                c.connection_lost = false;
+                                c.retry_at = None;
+                                c.apply_tracking();
+                                c.tray.balloon(
+                                    "MMChecker",
+                                    "Соединение с сервером восстановлено.",
+                                    6000,
+                                );
+                                emit_state(&app, &c);
+                            }
+                        }
+                        // Тихая проверка: код отвязали в боте — сбрасываем
+                        // подключение и ставим отслеживание на паузу; ретраи
+                        // связи больше не нужны (код очищен).
+                        server::LinkCheck::NotLinked => {
+                            c.connection_lost = false;
+                            c.retry_at = None;
+                            if !c.settings.linked_code.is_empty() {
+                                c.settings.linked_code.clear();
+                                settings::save(&c.settings);
+                                c.conn_note = Some("Неверный код".to_owned());
+                                c.apply_tracking();
+                                c.tray.balloon(
+                                    "MMChecker",
+                                    "Код был отвязан в боте. Подключение сброшено — введите новый код, чтобы снова получать уведомления.",
+                                    8000,
+                                );
+                                emit_state(&app, &c);
+                            }
+                        }
+                        // Сервер недоступен: монитор встаёт на паузу
+                        // (effective_tracking → false), статус — «Нет
+                        // соединения»; через CONNECTION_RETRY_EVERY — повторная
+                        // проверка. Окно вперёд + мигание таскбара.
+                        server::LinkCheck::Unreachable => {
+                            if !c.connection_lost {
+                                c.connection_lost = true;
+                                c.retry_at = Some(Instant::now() + CONNECTION_RETRY_EVERY);
+                                c.apply_tracking();
+                                emit_state(&app, &c);
+                                surface_and_flash(&app);
+                            }
+                        }
                     }
                 }
                 TaskMsg::CodeCheck { ok, message, code } => {
@@ -786,6 +865,10 @@ fn drain_loop(
                     if !ok {
                         c.tray
                             .balloon("Telegram", &format!("Ошибка отправки: {message}"), 6000);
+                        // Неудачная отправка может означать, что код отвязали
+                        // в боте: проверим привязку (NotLinked сбросит код,
+                        // Unreachable проигнорирует) — по образцу TestNotify.
+                        c.spawn_link_check();
                     }
                 }
             }
@@ -809,9 +892,15 @@ fn drain_loop(
                     }
                 }
             }
-            if now.duration_since(c.last_link_check) >= LINK_CHECK_EVERY {
-                c.last_link_check = now;
-                c.spawn_link_check();
+            // Потеря связи: каждые CONNECTION_RETRY_EVERY — новая тихая
+            // проверка привязки (Linked снимет флаг, NotLinked сбросит код).
+            if c.connection_lost {
+                if let Some(at) = c.retry_at {
+                    if now >= at {
+                        c.retry_at = Some(now + CONNECTION_RETRY_EVERY);
+                        c.spawn_link_check();
+                    }
+                }
             }
         }
 
@@ -862,6 +951,9 @@ pub fn disconnect(app: AppHandle, core: State<SharedCore>) -> AppStateDto {
     c.settings.linked_code.clear();
     settings::save(&c.settings);
     c.conn_note = None;
+    // Ручная отвязка: ретраи связи больше не нужны.
+    c.connection_lost = false;
+    c.retry_at = None;
     c.spawn_link_check();
     // Отвязка → пауза: монитор выключается до следующего reconnect.
     c.apply_tracking();
@@ -872,6 +964,16 @@ pub fn disconnect(app: AppHandle, core: State<SharedCore>) -> AppStateDto {
     let dto = snapshot(&c);
     emit_state(&app, &c);
     dto
+}
+
+/// Ручная проверка связи (клик по орбу «Нет соединения»): тихая проверка
+/// привязки; результат придёт событием LinkCheck — Linked снимет флаг потери
+/// и вернёт отслеживание, Unreachable оставит статус как есть.
+#[tauri::command]
+pub fn check_connection(core: State<SharedCore>) -> AppStateDto {
+    let c = core.lock().unwrap();
+    c.spawn_link_check();
+    snapshot(&c)
 }
 
 /// «Проверить уведомление»: тестовое сообщение в Telegram через сервер
@@ -1101,6 +1203,31 @@ pub fn debug_force_game(
     }
     let dto = snapshot(&c);
     emit_state(&app, &c);
+    dto
+}
+
+/// Debug: выставляет/снимает состояние «Нет соединения» (статус + орб +
+/// таймер ретраев) для QA без обрыва сети.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn debug_force_connection(
+    lost: bool,
+    app: AppHandle,
+    core: State<SharedCore>,
+) -> AppStateDto {
+    let mut c = core.lock().unwrap();
+    c.connection_lost = lost;
+    c.retry_at = if lost {
+        Some(Instant::now() + CONNECTION_RETRY_EVERY)
+    } else {
+        None
+    };
+    c.apply_tracking();
+    let dto = snapshot(&c);
+    emit_state(&app, &c);
+    if lost {
+        surface_and_flash(&app);
+    }
     dto
 }
 

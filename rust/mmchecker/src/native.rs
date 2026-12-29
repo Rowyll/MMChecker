@@ -244,6 +244,25 @@ pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
+/// Мигает кнопкой окна в панели задач (иконка мигает в таскбаре). Окно без
+/// рамки (decorations:false) — caption не виден, поэтому FlashWindowEx по
+/// hwnd окна — единственный способ привлечь внимание к окну. count — число
+/// миганий (dwTimeout = 0: скорость по умолчанию).
+pub fn flash_window(hwnd: isize, count: u32) {
+    use windows::Win32::UI::WindowsAndMessaging::{FlashWindowEx, FLASHWINFO, FLASHW_ALL};
+
+    let info = FLASHWINFO {
+        cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+        hwnd: HWND(hwnd as _),
+        dwFlags: FLASHW_ALL,
+        uCount: count,
+        dwTimeout: 0,
+    };
+    unsafe {
+        let _ = FlashWindowEx(&info);
+    }
+}
+
 /// Рабочая область экрана (пиксели): (left, top, right, bottom).
 #[allow(dead_code)] // пригодится для позиционирования окна в полном UI
 pub fn work_area() -> (f32, f32, f32, f32) {
